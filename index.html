@@ -551,7 +551,7 @@ function toggleTheme(){const n=isDark()?"light":"dark";document.documentElement.
 
 /* ================= navegación ================= */
 const TABS=[["dash","Inicio"],["ventas","Ventas"],["diseno","Diseño"],["prod","Producción"],["inv","Inventario"],["rec","Recursos"],["ana","Análisis"],["quote","Cotizar"]];
-const SUBS={ventas:[["pedidos","Pedidos"],["clientes","Clientes"]],diseno:[["productos","Productos"],["modelos","Modelos"],["fichas","Fichas técnicas"]],prod:[["sinlote","Pedidos sin lote"],["lotes","Lotes"]],inv:[["materiales","Materiales"],["insumos","Insumos"],["abast","Abastecimiento"],["movimientos","Movimientos"],["clasif","Clasificaciones"]],rec:[["equipos","Equipos"],["uso","Historial de utilización"],["mant","Mantenimiento"]],ana:[["prod","Producción"],["real","Estimado vs real"],["ventas","Ventas"],["renta","Rentabilidad"]]};
+const SUBS={ventas:[["pedidos","Pedidos"],["clientes","Clientes"],["facturas","Facturas"]],diseno:[["productos","Productos"],["modelos","Modelos"],["fichas","Fichas técnicas"]],prod:[["sinlote","Pedidos sin lote"],["lotes","Lotes"]],inv:[["materiales","Materiales"],["insumos","Insumos"],["abast","Abastecimiento"],["movimientos","Movimientos"],["clasif","Clasificaciones"]],rec:[["equipos","Equipos"],["uso","Historial de utilización"],["mant","Mantenimiento"]],ana:[["prod","Producción"],["real","Estimado vs real"],["ventas","Ventas"],["renta","Rentabilidad"]]};
 const VIEWS={};const ACT={};
 const curSub=t=>S.sub[t]||SUBS[t]?.[0][0];
 function setTab(t,sub){S.tab=t;S.fx=true;if(sub)S.sub[t]=sub;S.draft=null;S.fd=null;S.cl=null;S.pr=null;renderAll();window.scrollTo(0,0)}
@@ -572,7 +572,7 @@ function renderAll(){
   try{v.innerHTML=head+VIEWS[S.tab]()}catch(e){console.error(e);v.innerHTML=`<div class="panel"><h2>Algo falló al mostrar esta sección</h2><p class="muted">${esc(e.message)}</p></div>`}
   VIEWS[S.tab+"_after"]?.();
 }
-function subCount(t,k){const m={pedidos:"orders",clientes:"clients",productos:"products",modelos:"models",fichas:"fichas",lotes:"lots",materiales:"materials",insumos:"supplies",movimientos:"movements",equipos:"equipment",mant:"maintenance"};if(k==="clasif")return classes().length;if(k==="sinlote")return new Set([...pendingOrders().map(r=>r.o.id),...preOrders().map(r=>r.o.id)]).size;return m[k]?D[m[k]].length:null}
+function subCount(t,k){const m={pedidos:"orders",clientes:"clients",productos:"products",modelos:"models",fichas:"fichas",lotes:"lots",materiales:"materials",insumos:"supplies",movimientos:"movements",equipos:"equipment",mant:"maintenance"};if(k==="clasif")return classes().length;if(k==="facturas")return D.orders.filter(o=>o.status==="Entregado").length;if(k==="sinlote")return new Set([...pendingOrders().map(r=>r.o.id),...preOrders().map(r=>r.o.id)]).size;return m[k]?D[m[k]].length:null}
 document.addEventListener("click",e=>{
   const t=e.target.closest(".tab");if(t&&t.closest("#tabs"))return setTab(t.dataset.tab);
   const c=e.target.closest("[data-sub]");if(c&&c.closest("#view")){S.sub[S.tab]=c.dataset.sub;S.draft=null;S.fd=null;S.cl=null;S.pr=null;return renderAll()}
@@ -694,7 +694,7 @@ ACT.deliver=el=>{const o=by("orders",+el.dataset.id);for(const d of D.orderDetai
 ACT.orderToLot=el=>newLotFromOrder(+el.dataset.id);
 
 /* ================= VENTAS: clientes ================= */
-VIEWS.ventas=()=>(curSub("ventas")==="clientes"&&S.cl?viewClientProfile:({pedidos:viewOrders,clientes:viewClients})[curSub("ventas")])();
+VIEWS.ventas=()=>(curSub("ventas")==="clientes"&&S.cl?viewClientProfile:({pedidos:viewOrders,clientes:viewClients,facturas:viewInvoices})[curSub("ventas")])();
 function viewClients(){
   const OC=D.orders.map(o=>orderCalc(o));
   const rows=[...D.clients].sort((a,b)=>a.name.localeCompare(b.name,"es")).map(c=>{const os=OC.filter(x=>x.o.clientId===c.id),unp=os.filter(x=>!x.o.paid&&!x.o.cancelled);
@@ -717,7 +717,7 @@ function viewClientProfile(){
    <div class="stats s4"><div class="stat"><b>${live.length}</b><span>pedidos activos</span><small>${OC.length-live.length} cancelado(s)</small></div><div class="stat"><b>${money(sum(live))}</b><span>comprado</span></div><div class="stat"><b class="${unp.length?"neg":""}">${money(sum(unp))}</b><span>sin pagar</span><small>${unp.length} pedido(s)</small></div><div class="stat"><b>${live.filter(x=>x.o.status!=="Entregado").length}</b><span>por entregar</span></div></div></div>
    <div class="panel"><div class="panel-h"><h2>Pedidos de ${esc(c.name)}</h2><div class="actions" style="margin:0"><button class="btn" data-act="clSelAll">Seleccionar todos</button><button class="btn ghost" data-act="clSelNone" ${sel.size?"":"disabled"}>Quitar selección</button><button class="btn primary" data-act="clMerge" ${sel.size<2?"disabled":""}>Unificar seleccionados (${sel.size})</button></div></div>
    <p class="hint" style="margin:0 0 12px">Marca los pedidos que quieres juntar en uno solo y pulsa «Unificar». Toca un pedido para abrirlo. Los cancelados no se pueden unificar.</p>
-   ${table([{h:"",f:r=>`<input type="checkbox" data-act="clSel" data-id="${r.c.o.id}" ${sel.has(r.c.o.id)?"checked":""} ${r.c.o.cancelled?"disabled":""} aria-label="Seleccionar ${esc(r.c.o.code)}">`},{h:"Pedido",f:r=>`<span class="cod">${esc(r.c.o.code)}</span>`},{h:"Fecha",f:r=>shortDate(r.c.o.date)},{h:"Detalle",f:r=>r.c.ds.map(d=>`${nz(d.qty)} × ${esc(itemName(d.productId,d.modelId))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>${d.color||d.desc?` <span class="muted">· ${esc([d.color,d.desc].filter(Boolean).join(" · "))}</span>`:""}`).join("<br>")},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)},{h:"Pago",f:r=>payTag(r.c.o)},{h:"Total",num:1,f:r=>r.c.total?money(r.c.total):'<span class="muted">sin precio</span>'}],rows,{click:true,empty:"Este cliente aún no tiene pedidos."})}</div>`;
+   ${table([{h:"",f:r=>`<input type="checkbox" data-act="clSel" data-id="${r.c.o.id}" ${sel.has(r.c.o.id)?"checked":""} ${r.c.o.cancelled?"disabled":""} aria-label="Seleccionar ${esc(r.c.o.code)}">`},{h:"Pedido",f:r=>`<span class="cod">${esc(r.c.o.code)}</span>`},{h:"Fecha",f:r=>shortDate(r.c.o.date)},{h:"Detalle",f:r=>r.c.ds.map(d=>`${nz(d.qty)} × ${esc(itemName(d.productId,d.modelId))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>${d.color||d.desc?` <span class="muted">· ${esc([d.color,d.desc].filter(Boolean).join(" · "))}</span>`:""}`).join("<br>")},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)+(r.c.o.status==="Entregado"?` <button class="btn small" data-act="ordInvoice" data-id="${r.c.o.id}">Factura</button>`:"")},{h:"Pago",f:r=>payTag(r.c.o)},{h:"Total",num:1,f:r=>r.c.total?money(r.c.total):'<span class="muted">sin precio</span>'}],rows,{click:true,empty:"Este cliente aún no tiene pedidos."})}</div>`;
 }
 ACT.row_ventas_clientes=id=>{if(S.cl)return openOrder(id);S.cl=id;S.clSel=[];renderAll();window.scrollTo(0,0)};
 ACT.clBack=()=>{S.cl=null;S.clSel=[];renderAll()};
@@ -847,7 +847,7 @@ function viewOrders(){
    <div class="fsel-wrap">${fsel("oprod","Producción",[["","Todos",byProd.length],["Pendiente","Pendiente",byProd.filter(c=>prodKey(c)==="Pendiente").length],["Listo","Listo",byProd.filter(c=>prodKey(c)==="Listo").length]],S.oprod)}${fsel("ofilter","Venta",[["","Todos",bySt.length],["Sin entregar","Sin entregar",bySt.filter(c=>saleKey(c)==="Sin entregar").length],["Entregado","Entregado",bySt.filter(c=>saleKey(c)==="Entregado").length],["Cancelado","Cancelado",bySt.filter(c=>saleKey(c)==="Cancelado").length]],S.ofilter)}${fsel("opay","Pago",[["","Todos",byPay.length],["unpaid","Sin pagar",byPay.filter(c=>!c.o.paid).length],["paid","Pagado",byPay.filter(c=>c.o.paid).length]],S.opay)}</div>
    <input class="in" id="oq" type="search" placeholder="Buscar cliente, código, producto…" value="${esc(S.oq)}" style="max-width:380px;margin-bottom:14px">
    ${table([{h:"Código",f:r=>`<span class="cod">${esc(r.c.o.code)}</span>`},{h:"Cliente",f:r=>`<b>${esc(cliName(r.c.o.clientId))}</b>`},{h:"Detalle",f:r=>r.c.ds.map(d=>`${nz(d.qty)} × ${esc(itemName(d.productId,d.modelId))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>`).join("<br>")},
-     {h:"Avance",f:r=>`<div class="flow"><span class="st">hechas ${r.c.made}/${r.c.qty}</span><span class="st">entregadas ${r.c.delivered}/${r.c.qty}</span></div>`},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)},{h:"Pago",f:r=>payTag(r.c.o)},
+     {h:"Avance",f:r=>`<div class="flow"><span class="st">hechas ${r.c.made}/${r.c.qty}</span><span class="st">entregadas ${r.c.delivered}/${r.c.qty}</span></div>`},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)+(r.c.o.status==="Entregado"?` <button class="btn small" data-act="ordInvoice" data-id="${r.c.o.id}">Factura</button>`:"")},{h:"Pago",f:r=>payTag(r.c.o)},
      {h:"Lotes vinculados",f:r=>{const ls=[],pre=r.c.ds.reduce((a,d)=>a+nz(d.preMade),0);r.c.ds.forEach(d=>odLinks(d).lots.forEach(l=>{const x=ls.find(y=>y.id===l.id);x?x.qty+=l.qty:ls.push({...l})}));return ls.map(lotTag).join(" ")+(pre?` <span class="tag w" title="Unidades que ya estaban hechas antes de usar el sistema (sin lote). Se editan dentro del pedido.">${pre} previa(s) sin lote</span>`:"")||'<span class="muted">—</span>'}},
      {h:"Total",num:1,f:r=>r.c.total?money(r.c.total):'<span class="muted">sin precio</span>'},{h:"Ganancia",num:1,f:r=>r.c.hasLot&&r.c.total?`<span class="${r.c.gain>=0?"pos":"neg"}">${money(r.c.gain)}${r.c.costed?"":"*"}</span>`:"—"}],rows,{click:true,empty:"No hay pedidos con este filtro."})}
    <p class="hint" style="margin:10px 0 0"><b>Producción</b>: <b>Pendiente (5/7)</b> = a 5 de 7 productos aún les falta lote asignado (cuentan también las piezas «hechas antes del sistema» sin lote, aunque ya estén entregadas); con <b>0/7</b> pasa a <b>Listo</b> · <b>Venta</b>: Sin entregar / Entregado (o Cancelado - SP: cancelado sin producir, no admite lote · Cancelado - P: cancelado ya producido, admite lote) · <b>Pago</b>: Pagado / Sin pagar. Se calculan solos a partir de lotes y entregas. * Ganancia parcial: faltan unidades por asignar a un lote.</p></div>`;
@@ -911,6 +911,120 @@ ACT.ordCopy=async()=>{const list=ordList();if(!list.length)return toast("No hay 
   try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);toast("Imagen copiada: pégala en WhatsApp, correo, etc.")}
   catch(e){console.error(e);download(blob,"pedidos_"+todayISO()+".png");toast("No pude copiar al portapapeles; se descargó la imagen.",4500)}};
 ACT.newOrder=()=>openOrder(null);ACT.row_ventas_pedidos=id=>openOrder(id);
+
+/* ================= factura en imagen (para enseñar al cliente) ================= */
+/* banco de frases: para añadir otra, escríbela en esta lista */
+const INV_PHRASES=["¡Una idea menos en tu cabeza y una más en tus manos!","¡Tu idea ya tomó forma!","¡Gracias por crear con nosotros!","Hecho capa por capa, especialmente para ti.","¡Que disfrutes tu nueva creación!"];
+function invoiceImage(list,date=todayISO(),phrase=INV_PHRASES[0]){
+  const o=list[0],cs=list.map(orderCalc),c={ds:cs.flatMap(x=>x.ds),total:cs.reduce((a,x)=>a+x.total,0)},paidAll=list.every(x=>x.paid),F='"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif',fnt=(w,z)=>`${w} ${z}px ${F}`,K=3,W=480,pad=30,lh=20,GREEN="#00492F",xP=pad+50,xM=pad+210,wP=148,wM=118;
+  const cv=document.createElement("canvas"),g=cv.getContext("2d");
+  /* une artículos con el mismo producto, modelo y precio */
+  const items=[];
+  for(const d of c.ds){const prod=prodName(d.productId),model=modelName(d.modelId)||"—",u=unitPrice(d),q=nz(d.qty),x=items.find(y=>y.prod===prod&&y.model===model&&y.u===u);x?x.q+=q:items.push({prod,model,u,q})}
+  g.font=fnt(400,15);
+  for(const it of items){
+    it.price=money(it.u*it.q);
+    const wrap=(t,max)=>{const out=[];let cur="";for(const w of String(t).split(/\s+/)){const nx=cur?cur+" "+w:w;if(cur&&g.measureText(nx).width>max){out.push(cur);cur=w}else cur=nx}out.push(cur);return out};
+    it.pL=wrap(it.prod,wP);it.mL=wrap(it.model,wM);it.h=Math.max(it.pL.length,it.mL.length)*lh+22;
+  }
+  /* pie: frase elegida, agradecimiento y usuario */
+  const center=(t,f)=>{g.font=f;const out=[];let cur="";for(const w of t.split(" ")){const nx=cur?cur+" "+w:w;if(cur&&g.measureText(nx).width>W-2*pad){out.push(cur);cur=w}else cur=nx}out.push(cur);return out};
+  const codeL=center("Pedido: "+list.map(x=>x.code).join(", "),fnt(400,12.5)),extra=(codeL.length-1)*18;
+  const phL=center(phrase,fnt(700,16)),thL=center("Gracias por dejarnos ser parte de tu creatividad ✨",fnt(400,13.5));
+  const head=144,info=76+extra,th=34,body=items.reduce((a,x)=>a+x.h,0),foot=phL.length*22+thL.length*19+92,H=head+info+th+body+86+(paidAll?22:0)+foot;
+  cv.width=W*K;cv.height=H*K;g.scale(K,K);
+  const text=(t,x,y,f,col,al="left")=>{g.font=f;g.fillStyle=col;g.textAlign=al;g.fillText(t,x,y)};
+  const spaced=(v)=>{try{g.letterSpacing=v}catch(e){}};
+  const box=(x,y,w,h,r,col)=>{g.fillStyle=col;g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h);g.fill()};
+  g.fillStyle="#FFFDF8";g.fillRect(0,0,W,H);
+  /* encabezado */
+  g.fillStyle=GREEN;g.fillRect(0,0,W,head);
+  spaced("3px");text("ENIGMA studio",W/2+1.5,67,fnt(800,32),"#FFFFFF","center");
+  spaced("1.5px");text("Tu imaginación, capa por capa",W/2+.75,99,fnt(400,14.5),"#FFFFFF","center");spaced("0px");
+  /* cliente y fecha */
+  let y=head+38;
+  let cli=cliName(o.clientId);g.font=fnt(700,17);
+  if(g.measureText(cli).width>230){while(cli&&g.measureText(cli+"…").width>230)cli=cli.slice(0,-1);cli+="…"}
+  text(cli,pad,y,fnt(700,17),"#191512");
+  text(date?new Date(date+"T12:00:00").toLocaleDateString("es",{day:"numeric",month:"short",year:"numeric"}):"",W-pad,y,fnt(400,13),"#7C7468","right");
+  codeL.forEach((t,i)=>text(t,pad,y+20+i*18,fnt(400,12.5),"#7C7468"));
+  y=head+info;
+  box(pad-10,y,W-2*pad+20,th,8,"#E3F4EC");
+  const hf=fnt(700,12.5),hc="#00492F";
+  text("Cant",pad,y+22,hf,hc);text("Producto",xP,y+22,hf,hc);text("Modelo",xM,y+22,hf,hc);text("Precio",W-pad,y+22,hf,hc,"right");
+  y+=th;
+  /* artículos */
+  for(const it of items){
+    text(String(it.q),pad+14,y+27,fnt(700,15),"#00492F","center");
+    it.pL.forEach((t,i)=>text(t,xP,y+27+i*lh,fnt(400,15),"#191512"));
+    it.mL.forEach((t,i)=>text(t,xM,y+27+i*lh,fnt(400,15),"#191512"));
+    text(it.price,W-pad,y+27,fnt(600,15),"#191512","right");
+    y+=it.h;g.fillStyle="#EEEBE0";g.fillRect(pad,y,W-2*pad,1);
+  }
+  /* total */
+  y+=22;box(pad-10,y,W-2*pad+20,64,12,GREEN);
+  const paid=paidAll;
+  text("Total de tu pedido",pad+10,y+39,fnt(600,16),"#FFFDF8");
+  text(money(c.total),W-pad-10,y+42,fnt(800,27),"#FFFFFF","right");
+  y+=64;
+  if(paid){box(W/2-48,y+14,96,26,13,"#E3F4EA");text("✓ Pagado",W/2,y+32,fnt(700,13),"#0E8A4B","center");y+=22}
+  y+=42;
+  for(const t of phL){text(t,W/2,y,fnt(700,16),"#191512","center");y+=22}
+  y+=6;
+  for(const t of thL){text(t,W/2,y,fnt(400,13.5),"#625C52","center");y+=19}
+  text("@enigmastudio_",W/2,y+14,fnt(700,15),GREEN,"center");
+  return cv;
+}
+/* pestaña Facturas: todos los pedidos entregados, por cliente en orden alfabético */
+ACT.invFilter=el=>{S.invPay=el.dataset.v;renderAll()};
+function viewInvoices(){
+  const f=S.invPay||"",all=D.orders.filter(o=>o.status==="Entregado").map(o=>({_id:o.id,c:orderCalc(o),cli:cliName(o.clientId)})).sort((a,b)=>a.cli.localeCompare(b.cli,"es",{sensitivity:"base"})||a.c.o.code.localeCompare(b.c.o.code,undefined,{numeric:true}));
+  const match=(r,v)=>!v||(v==="paid")===!!r.c.o.paid,rows=all.filter(r=>match(r,f));
+  const btn=(v,t)=>`<button class="btn small ${f===v?"primary":""}" data-act="invFilter" data-v="${v}" aria-pressed="${f===v}">${t} (${all.filter(r=>match(r,v)).length})</button>`;
+  return `<div class="panel"><div class="panel-h"><h2>Facturas</h2><span class="muted">Pedidos entregados, ordenados por cliente</span></div><div class="actions" style="margin:0 0 12px">${btn("","Todos")}${btn("paid","Pagado")}${btn("unpaid","Sin pagar")}</div>${table([
+    {h:"Cliente",f:r=>`<b>${esc(r.cli)}</b>`},{h:"Pedido",f:r=>`<span class="cod">${esc(r.c.o.code)}</span>`},{h:"Fecha del pedido",f:r=>shortDate(r.c.o.date)},{h:"Detalle",f:r=>r.c.ds.map(d=>`${nz(d.qty)} × ${esc(itemName(d.productId,d.modelId))}`).join("<br>")},{h:"Pago",f:r=>payTag(r.c.o)},{h:"Total",num:1,f:r=>r.c.total?money(r.c.total):'<span class="muted">sin precio</span>'},{h:"",f:r=>`<button class="btn small" data-act="ordInvoice" data-id="${r.c.o.id}">Factura</button>`}],rows,{empty:f?"No hay pedidos entregados con este filtro.":"Aún no hay pedidos entregados."})}</div>`;
+}
+let invBlob=null,invName="",invOrders=[];
+const invToBlob=cv=>new Promise(r=>cv.toBlob(r,"image/png"));
+ACT.ordInvoice=async el=>{
+  const o=by("orders",+el.dataset.id);if(!o)return;
+  /* otros pedidos entregados del mismo cliente, para juntarlos en una sola factura */
+  const same=D.orders.filter(x=>x.clientId===o.clientId&&x.status==="Entregado").sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true}));
+  invOrders=[o];
+  const canShare=!!(navigator.canShare&&navigator.canShare({files:[new File([""],"f.png",{type:"image/png"})]}));
+  const picker=`<div style="margin-bottom:12px"><button class="btn" data-act="invMore" aria-expanded="false">+ Añadir otro pedido</button></div>`+(same.length>1?`<div id="inv-picker" class="hidden" style="margin-bottom:12px"><label class="f">Pedidos en esta factura <span class="hint">(marca los que quieras juntar)</span></label>${same.map(x=>`<label class="chk"><input type="checkbox" class="inv-ord" value="${x.id}" ${x.id===o.id?"checked":""}> ${esc(x.code)} · ${esc(shortDate(x.date))} · ${money(orderCalc(x).total)} · ${x.paid?"Pagado":"Sin pagar"}</label>`).join("")}</div>`:`<div id="inv-picker" class="hidden hint" style="margin-bottom:12px">Este cliente no tiene otros pedidos entregados para añadir.</div>`);
+  openModal(`<h3 style="margin-bottom:12px">Factura · ${esc(cliName(o.clientId))}</h3>
+   ${picker}<div id="inv-warn" class="mErr"></div>
+   <div style="margin-bottom:12px"><label class="f" for="inv-date">Fecha de la factura</label><input class="in" type="date" id="inv-date" value="${todayISO()}"></div>
+   <div style="margin-bottom:12px"><label class="f" for="inv-phrase">Frase</label><select class="in" id="inv-phrase">${INV_PHRASES.map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join("")}</select></div>
+   <img id="inv-img" alt="Vista previa de la factura" style="display:block;width:100%;max-width:480px;margin:0 auto 14px;border:1px solid #E5E1D5;border-radius:10px">
+   <div class="actions">${canShare?'<button class="btn primary" data-act="invShare">Compartir</button>':""}<button class="btn ${canShare?"":"primary"}" data-act="invCopy">Copiar imagen</button><button class="btn" data-act="invDown">Descargar</button><button class="btn ghost" data-act="odClose">Cerrar</button></div>`);
+  await invRender();
+};
+async function invRender(){
+  if(!$("#inv-date").value)$("#inv-date").value=todayISO();
+  const cv=invoiceImage(invOrders,$("#inv-date").value,INV_PHRASES[+$("#inv-phrase").value]),codes=invOrders.map(x=>x.code);
+  invName=`factura_${codes.length>3?codes[0]+"_y_"+(codes.length-1)+"_mas":codes.join("_")}.png`;
+  $("#inv-img").src=cv.toDataURL("image/png");
+  const w=[];
+  if(invOrders.some(x=>D.orderDetails.some(d=>d.orderId===x.id&&!unitPrice(d))))w.push("Ojo: hay artículos sin precio (salen en $0.00). Revisa el pedido antes de enviarla.");
+  if(invOrders.some(x=>x.paid)&&invOrders.some(x=>!x.paid))w.push("Ojo: juntaste pedidos pagados y sin pagar; el total incluye ambos.");
+  $("#inv-warn").textContent=w.join(" ");
+  invBlob=await invToBlob(cv);
+}
+modalEl.addEventListener("change",async e=>{
+  if(e.target.classList.contains("inv-ord")){
+    const ids=[...modalEl.querySelectorAll(".inv-ord:checked")].map(x=>+x.value);
+    if(!ids.length){e.target.checked=true;return toast("La factura necesita al menos un pedido.")}
+    invOrders=ids.map(id=>by("orders",id));
+  }else if(e.target.id!=="inv-date"&&e.target.id!=="inv-phrase")return;
+  await invRender();
+});
+ACT.invMore=el=>{const open=!$("#inv-picker").classList.toggle("hidden");el.setAttribute("aria-expanded",open)};
+ACT.invDown=()=>download(invBlob,invName);
+ACT.invShare=async()=>{try{await navigator.share({files:[new File([invBlob],invName,{type:"image/png"})]})}catch(e){if(e.name!=="AbortError"){console.error(e);download(invBlob,invName)}}};
+ACT.invCopy=async()=>{try{await navigator.clipboard.write([new ClipboardItem({"image/png":invBlob})]);toast("Factura copiada: pégala en WhatsApp.")}
+  catch(e){console.error(e);download(invBlob,invName);toast("No pude copiar al portapapeles; se descargó la imagen.",4500)}};
 
 /* editor de pedido (ventana) */
 function openOrder(id,prefill){
