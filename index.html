@@ -151,6 +151,10 @@ body:not(.editing) :is([data-act="ordRenum"],[data-act="lotRenum"],[data-act="cl
 .tbl tr.tot td{border-top:2px solid var(--ink);font-weight:700;background:var(--soft)}
 .tbl tr.dim td{color:var(--mute)}
 .cwarn{margin:0 0 12px;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;font-size:14px}
+.pv{display:inline-block;white-space:nowrap}
+svg.pv{display:inline}
+body.priv :is(.pv,.star-s,.rk b,.rkb,svg.donut,.donut+.lg b,.donut+.lg .muted,#tip,[data-abl="price"],[data-lh="extraCost"],[data-of="price"],[data-qf="price"],#ff_cost,#ff_price,#ff_pricePerKg,#ff_tariff){filter:blur(7px);user-select:none}
+body.priv :is(svg.pv,svg.donut){pointer-events:none}
 @media print{.top,.filebar,.actions,#toast{display:none!important}}
 /* ===== Producto Enigma (copiado de index) ===== */
 :root{--A:#0E8A4B;--P:#BF7400;--E:#2347D9;--D:#C0322B;--Q:#7C8491}
@@ -556,6 +560,30 @@ document.addEventListener("mousemove",e=>{const t=e.target.closest?.("[data-tip]
 const isDark=()=>{const t=document.documentElement.getAttribute("data-theme");return t?t==="dark":matchMedia("(prefers-color-scheme:dark)").matches};
 function toggleTheme(){const n=isDark()?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem("enigma_theme",n)}catch(e){}renderBar()}
 
+/* ================= privacidad: carita con lentes (oculta ventas, costos y datos delicados) ================= */
+S.priv=false;try{S.priv=localStorage.getItem("enigma_priv")==="1"}catch(e){}
+const faceSvg=hide=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/>${hide?'<circle cx="8" cy="10" r="3" fill="currentColor"/><circle cx="16" cy="10" r="3" fill="currentColor"/><path d="M11 9.6h2"/><path d="M5 9.6 3.4 8.6M19 9.6l1.6-1"/>':'<circle cx="8" cy="10" r="3"/><circle cx="16" cy="10" r="3"/><path d="M11 9.6h2"/><circle cx="8" cy="10" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r=".9" fill="currentColor" stroke="none"/>'}<path d="M8.6 16c1 1.2 2.1 1.7 3.4 1.7s2.4-.5 3.4-1.7"/></svg>`;
+/* con las gafas oscuras puestas, todo monto en $ se envuelve en .pv (difuminado por CSS) */
+const PV_RE=/[−-]?\$\d[\d.,\u00a0\u202f]*/g;
+function pvScan(root){
+  if(!S.priv||!root||!root.isConnected||root.closest?.(".pv"))return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),hits=[];
+  for(let n;n=w.nextNode();){if(!/\$\d/.test(n.nodeValue))continue;const p=n.parentElement;if(!p||p.closest(".pv,script,style,textarea,option,title"))continue;hits.push(n)}
+  for(const n of hits){
+    const p=n.parentElement;
+    if(p.namespaceURI==="http://www.w3.org/2000/svg"){(p.closest("svg")||p).classList.add("pv");continue}
+    const t=n.nodeValue,f=document.createDocumentFragment();let i=0;
+    t.replace(PV_RE,(m,off)=>{if(off>i)f.append(t.slice(i,off));const sp=document.createElement("span");sp.className="pv";sp.textContent=m;f.append(sp);i=off+m.length;return m});
+    if(i<t.length)f.append(t.slice(i));
+    n.replaceWith(f)}
+}
+const pvObs=new MutationObserver(ms=>{
+  if(!S.priv)return;pvObs.disconnect();
+  const roots=new Set();for(const m of ms){if(m.type==="childList")m.addedNodes.forEach(n=>roots.add(n.nodeType===1?n:n.parentElement));else roots.add(m.target.parentElement)}
+  roots.forEach(r=>r&&pvScan(r));
+  pvObs.observe(document.body,{childList:true,subtree:true,characterData:true})});
+pvObs.observe(document.body,{childList:true,subtree:true,characterData:true});
+
 /* ================= navegación ================= */
 const TABS=[["dash","Inicio"],["ventas","Ventas"],["diseno","Diseño"],["prod","Producción"],["inv","Inventario"],["rec","Recursos"],["quote","Cotizar"]];
 const SUBS={ventas:[["pedidos","Pedidos"],["clientes","Clientes"],["facturas","Facturas"],["consolidacion","Consolidación"]],diseno:[["productos","Productos"],["modelos","Modelos"],["fichas","Fichas técnicas"]],prod:[["sinlote","Pedidos sin lote"],["lotes","Lotes"]],inv:[["materiales","Materiales"],["insumos","Insumos"],["abast","Abastecimiento"],["movimientos","Movimientos"],["clasif","Clasificaciones"]],rec:[["equipos","Equipos"],["uso","Historial de utilización"],["mant","Mantenimiento"]]};
@@ -564,12 +592,12 @@ const curSub=t=>S.sub[t]||SUBS[t]?.[0][0];
 function setTab(t,sub){S.tab=t;S.fx=true;if(sub)S.sub[t]=sub;S.draft=null;S.fd=null;S.cl=null;S.pr=null;S.con=null;renderAll();window.scrollTo(0,0)}
 function renderBar(){
   $("#tabs").innerHTML=TABS.map(([k,t])=>`<button class="tab" role="tab" data-tab="${k}" aria-selected="${S.tab===k}">${t}</button>`).join("");
-  $("#filebar").innerHTML=`${S.dirty?'<span class="tag w" title="Hay cambios desde la última vez que guardaste el archivo">sin guardar en archivo</span>':""}<button class="btn small ibtn ${S.edit?"primary":"ghost"}" data-act="editMode" title="${S.edit?"Modo edición activo (clic para salir)":"Activar modo edición"}" aria-label="Modo edición" aria-pressed="${!!S.edit}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button class="btn small ghost ibtn" data-act="theme" title="${isDark()?"Modo claro":"Modo oscuro"}" aria-label="${isDark()?"Cambiar a modo claro":"Cambiar a modo oscuro"}">${isDark()?'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}</button><div class="menu-wrap"><button class="btn small" data-act="menu" aria-haspopup="true" aria-expanded="${!!S.menu}">📁 Archivo ▾</button>${S.menu?`<div class="menu" role="menu"><div class="menu-h">${S.fileName?"Archivo vinculado: <b>"+esc(S.fileName)+"</b>":"Aún no hay archivo vinculado"}</div>
+  $("#filebar").innerHTML=`${S.dirty?'<span class="tag w" title="Hay cambios desde la última vez que guardaste el archivo">sin guardar en archivo</span>':""}<button class="btn small ibtn ${S.priv?"primary":"ghost"}" data-act="privMode" title="${S.priv?"Datos ocultos (clic para mostrarlos)":"Datos visibles (clic para ocultar ventas y costos)"}" aria-label="Ocultar datos privados" aria-pressed="${!!S.priv}">${faceSvg(S.priv)}</button><button class="btn small ibtn ${S.edit?"primary":"ghost"}" data-act="editMode" title="${S.edit?"Modo edición activo (clic para salir)":"Activar modo edición"}" aria-label="Modo edición" aria-pressed="${!!S.edit}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button class="btn small ghost ibtn" data-act="theme" title="${isDark()?"Modo claro":"Modo oscuro"}" aria-label="${isDark()?"Cambiar a modo claro":"Cambiar a modo oscuro"}">${isDark()?'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'}</button><div class="menu-wrap"><button class="btn small" data-act="menu" aria-haspopup="true" aria-expanded="${!!S.menu}">📁 Archivo ▾</button>${S.menu?`<div class="menu" role="menu"><div class="menu-h">${S.fileName?"Archivo vinculado: <b>"+esc(S.fileName)+"</b>":"Aún no hay archivo vinculado"}</div>
    <button class="mi" role="menuitem" data-act="fileSave">💾 Guardar<small>${S.fileName?"Sobrescribe "+esc(S.fileName)+" (Ctrl+S)":"Elige el Excel de tu carpeta (Ctrl+S)"}</small></button>
    <button class="mi" role="menuitem" data-act="fileLink">📂 Elegir archivo…<small>Vincula el Excel que usas en tu carpeta</small></button>
    <button class="mi" role="menuitem" data-act="fileExport">⬇ Exportar<small>Descarga una copia con la fecha de hoy</small></button>
    <button class="mi" role="menuitem" data-act="fileImport">⬆ Importar<small>Carga un Excel (reemplaza los datos actuales)</small></button></div>`:""}</div>`;
-  document.body.classList.toggle("editing",!!S.edit);
+  document.body.classList.toggle("editing",!!S.edit);document.body.classList.toggle("priv",!!S.priv);
   if(S.menu&&innerWidth<=700){const b=$(".menu-wrap .btn"),m=$(".menu");if(b&&m)m.style.top=(b.getBoundingClientRect().bottom+6)+"px"}
 }
 function renderAll(){
@@ -589,7 +617,7 @@ document.addEventListener("click",e=>{
 ACT.theme=toggleTheme;
 /* ===== modo edición: lápiz + contraseña. Sin él se puede ver y crear, pero no modificar ni borrar ===== */
 const EDIT_PW="enigma3d";S.edit=false;
-const EDIT_ONLY=new Set(["row_ventas_pedidos","row_prod_lotes","row_diseno_modelos","row_diseno_fichas","row_inv_materiales","row_inv_insumos","row_inv_movimientos","row_inv_clasif","row_rec_equipos","row_rec_mant","goLot","clEdit","prEdit","clMerge","clMergeGo","ordRenum","lotRenum","supFixOrder","supFixLot","editTariff","lotDel","odRemove","fDel","spoolEdit","conEdit","conDel"]);
+const EDIT_ONLY=new Set(["row_ventas_pedidos","row_prod_lotes","row_diseno_modelos","row_diseno_fichas","row_inv_materiales","row_inv_insumos","row_inv_movimientos","row_inv_clasif","row_rec_equipos","row_rec_mant","goLot","clEdit","prEdit","clMerge","clMergeGo","ordRenum","lotRenum","supFixOrder","supFixLot","editTariff","lotDel","odRemove","fDel","spoolEdit","conEdit","conDel","conReopen"]);
 const rowLocked=n=>!S.edit&&(EDIT_ONLY.has(n)||(n==="row_ventas_clientes"&&!!S.cl)||(n==="row_diseno_productos"&&!!S.pr));
 const lockMsg=()=>toast("Para modificar o borrar activa el modo edición (lápiz)");
 ACT.editMode=()=>{
@@ -1096,6 +1124,15 @@ ACT.odRemove=()=>{if(!confirm("¿Eliminar este pedido y sus asignaciones a lotes
 /* ================= VENTAS: consolidación mensual (estado de cuenta) ================= */
 S.con=null;
 const monthLabel=m=>{const[y,mo]=String(m||"").split("-").map(Number);if(!y||!mo)return"Sin mes";const t=new Date(y,mo-1,1).toLocaleDateString("es",{month:"long",year:"numeric"});return t.charAt(0).toUpperCase()+t.slice(1)};
+const conDate=d=>new Date(d+"T12:00:00").toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"});
+/* producción de un pedido (c = orderCalc): completa = todas sus unidades tienen lote asignado y esos lotes están Finalizados */
+function ordProd(c){
+  let qty=0,noLot=0,open=0;
+  for(const d of c.ds){qty+=nz(d.qty);let asg=0;
+    for(const a of D.allocations.filter(a=>a.orderDetailId===d.id)){const ld=by("lotDetails",a.lotDetailId),lot=ld&&by("lots",ld.lotId);if(!lot)continue;asg+=nz(a.qty);if(lot.status!=="Finalizado")open+=nz(a.qty)}
+    noLot+=Math.max(0,nz(d.qty)-asg)}
+  return{qty,noLot,open,done:qty>0&&noLot===0&&open===0};
+}
 /* calcula el estado de cuenta de un mes: por lote (consumo / vendido / ganancia) y totales.
    El costo de cada lote se reparte entre las unidades asignadas a los pedidos del mes (igual que orderCalc). */
 function consolCalc(con){
@@ -1104,81 +1141,178 @@ function consolCalc(con){
   for(const id of con.orderIds||[]){
     const o=by("orders",id);if(!o)continue;
     if(deriveStatus(o)==="Cancelado - SP"){R.skipped++;continue}
-    const c=orderCalc(o),canc=!!o.cancelled;let oRev=0,oCost=0,pQty=0,pNoLot=0,pOpen=0;
+    const c=orderCalc(o),canc=!!o.cancelled;let oRev=0,oCost=0;
     for(const d of c.ds){
-      const price=unitPrice(d);let asg=0;pQty+=nz(d.qty);
+      const price=unitPrice(d);let asg=0;
       for(const a of D.allocations.filter(a=>a.orderDetailId===d.id)){
         const ld=by("lotDetails",a.lotDetailId),lot=ld&&by("lots",ld.lotId);if(!lot)continue;
         const lc=lcOf(lot),x=lc.dd.find(y=>y.d.id===ld.id);if(!x)continue;
-        const q=nz(a.qty);asg+=q;if(lot.status!=="Finalizado")pOpen+=q;
+        const q=nz(a.qty);asg+=q;
         const frac=x.cost>0?x.unit*q/x.cost:0,shared=x.cost-x.sup,cs=lc.cost-lc.costSup,mf=cs>0?lc.costMat/cs:0;
         const r=rows[lot.id]??={lot,u:0,mat:0,sup:0,oth:0,rev:0};
         r.u+=q;r.sup+=x.sup*frac;r.mat+=shared*frac*mf;r.oth+=shared*frac*(1-mf);
         const v=canc?0:q*price;r.rev+=v;oRev+=v;oCost+=x.unit*q;
       }
-      const free=Math.max(0,nz(d.qty)-asg);pNoLot+=free;
+      const free=Math.max(0,nz(d.qty)-asg);
       if(free>0&&!canc){const v=free*price;R.noLot.u+=free;R.noLot.rev+=v;oRev+=v}
       const os=orderSupCost(d);R.orderSup+=os;oCost+=os;
     }
     if(canc)R.cancelled++;else if(!(c.total>0))R.noPrice++;
     R.rev+=oRev;if(o.paid&&!canc)R.paid+=oRev;
-    R.orders.push({c,rev:oRev,cost:oCost,gain:oRev-oCost,prod:{qty:pQty,noLot:pNoLot,open:pOpen,done:pQty>0&&pNoLot===0&&pOpen===0}});
+    R.orders.push({c,id:o.id,code:o.code,cli:cliName(o.clientId),date:o.date||"",sale:o.status,paid:!!o.paid,canc,rev:oRev,cost:oCost,gain:oRev-oCost,prod:ordProd(c)});
   }
   R.rows=Object.values(rows).sort((a,b)=>String(a.lot.code).localeCompare(String(b.lot.code),undefined,{numeric:true}));
   for(const r of R.rows){r.cost=r.mat+r.sup+r.oth;r.gain=r.rev-r.cost;R.mat+=r.mat;R.sup+=r.sup;R.oth+=r.oth}
   R.cost=R.mat+R.sup+R.oth+R.orderSup;R.gain=R.rev-R.cost;R.n=R.orders.length;
   return R;
 }
-/* producción del pedido: Completo = todas las unidades tienen lote asignado y esos lotes están Finalizados */
-const conProdTag=p=>p.done?'<span class="tag g">Completo</span>':`<span class="tag w">Pendiente</span> <small class="muted">${[p.noLot?p.noLot+" sin lote":"",p.open?p.open+" sin finalizar":""].filter(Boolean).join(" · ")}</small>`;
+/* «foto» del mes al cerrarlo: solo datos simples, sin referencias a lotes ni precios actuales */
+const r4=v=>Math.round((v||0)*1e4)/1e4;
+function consolShot(R){return{at:todayISO(),n:R.n,rev:r4(R.rev),paid:r4(R.paid),cost:r4(R.cost),gain:r4(R.gain),mat:r4(R.mat),sup:r4(R.sup),oth:r4(R.oth),orderSup:r4(R.orderSup),noLot:{u:R.noLot.u,rev:r4(R.noLot.rev)},skipped:R.skipped,noPrice:R.noPrice,cancelled:R.cancelled,
+  rows:R.rows.map(r=>({code:r.lot.code,desc:r.lot.description||"",u:r.u,mat:r4(r.mat),sup:r4(r.sup),oth:r4(r.oth),cost:r4(r.cost),rev:r4(r.rev),gain:r4(r.gain)})),
+  orders:R.orders.map(o=>({id:o.id,code:o.code,cli:o.cli,date:o.date,sale:o.sale,paid:o.paid,canc:o.canc,rev:r4(o.rev),cost:r4(o.cost),gain:r4(o.gain),prod:{done:o.prod.done,noLot:o.prod.noLot,open:o.prod.open}}))}}
+/* datos que se muestran: en vivo si el mes está abierto; la foto congelada si está cerrado (solo el cobro se mantiene al día) */
+function conData(con){
+  if(!con.snap)return consolCalc(con);
+  const s=con.snap,orders=s.orders.map(o=>{const lo=by("orders",o.id);return{...o,paid:lo?!!lo.paid:o.paid}});
+  return{...s,frozen:true,paidClose:s.paid,paid:orders.reduce((a,o)=>a+(o.paid&&!o.canc?o.rev:0),0),orders,rows:s.rows.map(r=>({...r,lot:{code:r.code,description:r.desc}}))};
+}
+function conFreeze(con){
+  const R=consolCalc(con);if(!R.n){closeModal();renderAll();return toast("El mes quedó sin pedidos; no se cerró.",4500)}
+  const snap=consolShot(R);if(JSON.stringify(snap).length>30000)return toast("Este mes tiene demasiados pedidos para congelarlo (límite del respaldo en Excel).",5000);
+  put("consolidations",{...con,closed:snap.at,snap});closeModal();renderAll();toast("Mes cerrado: "+monthLabel(con.month)+".")}
+/* filas de la tabla «por lote» (las usan la vista y la imagen) */
+function conLines(R){
+  const lines=R.rows.map(r=>({name:r.lot.code,sub:r.lot.description||"",u:r.u,mat:r.mat,sup:r.sup,oth:r.oth,cost:r.cost,rev:r.rev,gain:r.gain}));
+  if(R.noLot.u)lines.push({name:"Sin lote asignado",dim:1,u:R.noLot.u,mat:null,sup:null,oth:null,cost:null,rev:R.noLot.rev,gain:null});
+  if(R.orderSup>0)lines.push({name:"Insumos de pedidos (argollas, etc.)",dim:1,u:null,mat:null,sup:R.orderSup,oth:null,cost:R.orderSup,rev:0,gain:-R.orderSup});
+  const units=R.rows.reduce((a,r)=>a+r.u,0)+R.noLot.u;
+  return{lines,total:{u:units,mat:R.mat,sup:R.sup+R.orderSup,oth:R.oth,cost:R.cost,rev:R.rev,gain:R.gain}};
+}
+const CON_KEYS=["u","mat","sup","oth","cost","rev","gain"],CON_HEADS=["Unid.","Filamento","Insumos","Luz y otros","Consumo","Vendido","Ganancia"];
+const conMargin=R=>R.rev>0?nf(R.gain/R.rev*100,1)+" %":"—";
 const gainTxt=v=>`<span class="${v>=0?"pos":"neg"}">${money(v)}</span>`;
+const conKpi=(b,s,sm,cls="")=>`<div class="stat"><b class="${cls}">${b}</b><span>${s}</span><small>${sm||""}</small></div>`;
+const conProdTag=p=>{if(p.done)return '<span class="tag g">Producción completa</span>';
+  const det=[p.noLot?p.noLot+" sin lote":"",p.open?p.open+" sin finalizar":""].filter(Boolean).join(" · ");
+  return `<span class="tag w" title="${esc(det)}">Producción pendiente</span> <small class="muted">${esc(det)}</small>`};
 function viewConsol(){refreshOrderStatus();const con=S.con&&by("consolidations",S.con);return con?viewConMonth(con):viewConList()}
 function viewConList(){
-  const rows=[...D.consolidations].sort((a,b)=>String(b.month).localeCompare(String(a.month))).map(c=>({_id:c.id,c,R:consolCalc(c)}));
+  const rows=[...D.consolidations].sort((a,b)=>String(b.month).localeCompare(String(a.month))).map(c=>({_id:c.id,c,R:conData(c)}));
   return `<div class="panel"><div class="panel-h"><h2>Consolidación</h2><span class="muted">Cierra cada mes: reúne sus pedidos y obtén el estado de cuenta</span><button class="btn primary" data-act="conNew">+ Nuevo mes</button></div>${table([
-    {h:"Mes",f:r=>`<b>${esc(monthLabel(r.c.month))}</b>`},{h:"Pedidos",num:1,f:r=>r.R.n},{h:"Consumo",num:1,f:r=>money(r.R.cost)},{h:"Vendido",num:1,f:r=>money(r.R.rev)},{h:"Ganancia",num:1,f:r=>gainTxt(r.R.gain)}],rows,{click:true,empty:"Aún no hay meses. Pulsa «+ Nuevo mes» para armar el primero."})}</div>`;
+    {h:"Mes",f:r=>`<b>${esc(monthLabel(r.c.month))}</b>`},{h:"Estado",f:r=>r.c.snap?'<span class="tag g">Cerrado</span>':'<span class="tag w">Abierto</span>'},{h:"Pedidos",num:1,f:r=>r.R.n},{h:"Consumo",num:1,f:r=>money(r.R.cost)},{h:"Vendido",num:1,f:r=>money(r.R.rev)},{h:"Ganancia",num:1,f:r=>gainTxt(r.R.gain)}],rows,{click:true,empty:"Aún no hay meses. Pulsa «+ Nuevo mes» para armar el primero."})}</div>`;
 }
 function viewConMonth(con){
-  const R=consolCalc(con),L=monthLabel(con.month),warn=[];
+  const R=conData(con),L=monthLabel(con.month),{lines,total}=conLines(R),warn=[],closed=!!con.snap;
   if(R.noLot.u)warn.push(`${nf(R.noLot.u)} unidad(es) vendida(s) sin lote: su costo no está contado, así que la ganancia real sería menor.`);
   if(R.noPrice)warn.push(`${R.noPrice} pedido(s) sin precio.`);
   if(R.skipped)warn.push(`${R.skipped} pedido(s) cancelado(s) sin producir no cuentan.`);
-  const td=(v,b)=>`<td class="num">${b?`<b>${v}</b>`:v}</td>`;
-  let lots=R.rows.map(r=>`<tr><td><b class="cod">${esc(r.lot.code)}</b>${r.lot.description?` <span class="muted">${esc(r.lot.description)}</span>`:""}</td>${td(nf(r.u))}${td(money(r.mat))}${td(money(r.sup))}${td(money(r.oth))}${td(money(r.cost),1)}${td(money(r.rev))}${td(gainTxt(r.gain),1)}</tr>`).join("");
-  if(R.noLot.u)lots+=`<tr class="dim"><td>Sin lote asignado</td>${td(nf(R.noLot.u))}${td("—")}${td("—")}${td("—")}${td("—")}${td(money(R.noLot.rev))}${td("—")}</tr>`;
-  if(R.orderSup>0)lots+=`<tr class="dim"><td>Insumos de pedidos (argollas, etc.)</td>${td("—")}${td("—")}${td(money(R.orderSup))}${td("—")}${td(money(R.orderSup))}${td(money(0))}${td(gainTxt(-R.orderSup))}</tr>`;
-  const units=R.rows.reduce((a,r)=>a+r.u,0)+R.noLot.u;
-  const lotsTbl=lots?`<div class="scroll"><table class="tbl"><thead><tr><th>Lote</th><th class="num">Unid.</th><th class="num">Filamento</th><th class="num">Insumos</th><th class="num">Luz y otros</th><th class="num">Consumo</th><th class="num">Vendido</th><th class="num">Ganancia</th></tr></thead><tbody>${lots}<tr class="tot"><td>Total</td>${td(nf(units))}${td(money(R.mat))}${td(money(R.sup+R.orderSup))}${td(money(R.oth))}${td(money(R.cost))}${td(money(R.rev))}${td(gainTxt(R.gain))}</tr></tbody></table></div>`:'<p class="muted" style="margin:0">Aún no hay pedidos en este mes. Usa «Pedidos del mes».</p>';
-  const ord=table([{h:"Pedido",f:r=>`<span class="cod">${esc(r.c.o.code)}</span>`},{h:"Cliente",f:r=>`<b>${esc(cliName(r.c.o.clientId))}</b>`},{h:"Fecha",f:r=>esc(shortDate(r.c.o.date))},{h:"Producción",f:r=>conProdTag(r.prod)},{h:"Venta",f:r=>saleTag(r.c)},{h:"Pago",f:r=>payTag(r.c.o)},{h:"Vendido",num:1,f:r=>money(r.rev)},{h:"Consumo",num:1,f:r=>money(r.cost)},{h:"Ganancia",num:1,f:r=>gainTxt(r.gain)}],R.orders,{empty:"Sin pedidos."});
+  const done=R.orders.filter(o=>o.prod.done).length;
+  const kpis=`<div class="stats s4" style="margin-top:16px">${conKpi(R.n,"pedidos",`${done} con producción completa`)}${conKpi(money(R.rev),"vendido",`cobrado ${money(R.paid)} · por cobrar ${money(R.rev-R.paid)}`)}${conKpi(money(R.cost),"consumo",`${R.rows.length} lote(s)`)}${conKpi(money(R.gain),"resultado",`margen <span class="pv">${conMargin(R)}</span>`,R.gain>=0?"pos":"neg")}</div>`;
+  const cellH=(l,k,i)=>{const v=l[k];if(v==null)return '<td class="num">—</td>';const t=k==="gain"?gainTxt(v):i===0?nf(v):money(v);return `<td class="num">${k==="cost"||k==="gain"?`<b>${t}</b>`:t}</td>`};
+  const trs=lines.map(l=>`<tr class="${l.dim?"dim":""}"><td>${l.dim?esc(l.name):`<b class="cod">${esc(l.name)}</b>${l.sub?` <span class="muted">${esc(l.sub)}</span>`:""}`}</td>${CON_KEYS.map((k,i)=>cellH(l,k,i)).join("")}</tr>`).join("");
+  const lotsTbl=lines.length?`<div class="scroll"><table class="tbl"><thead><tr><th>Lote</th>${CON_HEADS.map(h=>`<th class="num">${h}</th>`).join("")}</tr></thead><tbody>${trs}<tr class="tot"><td>Total</td>${CON_KEYS.map((k,i)=>cellH(total,k,i)).join("")}</tr></tbody></table></div>`:'<p class="muted" style="margin:0">Aún no hay pedidos con lote en este mes. Usa «Pedidos del mes».</p>';
+  const estado=r=>`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${conProdTag(r.prod)}${r.c?saleTag(r.c):saleTag({o:{status:r.sale},delivered:0})}${payTag({paid:r.paid})}</div>`;
+  const ord=table([{h:"Pedido",f:r=>`<span class="cod">${esc(r.code)}</span>`},{h:"Cliente",f:r=>`<b>${esc(r.cli)}</b>`},{h:"Fecha",f:r=>esc(shortDate(r.date))},{h:"Estado",f:estado},{h:"Vendido",num:1,f:r=>money(r.rev)}],R.orders,{empty:"Aún no hay pedidos en este mes. Pulsa «Pedidos del mes» para agregarlos."});
   const rw=(t,v,cls="")=>`<div class="r ${cls}"><span>${t}</span><span>${v}</span></div>`;
-  const margin=R.rev>0?nf(R.gain/R.rev*100,1)+" %":"—";
-  return `<div class="panel"><div class="panel-h"><h2>${esc(L)}</h2><span class="muted">${R.n} pedido(s)${con.notes?" · "+esc(con.notes):""}</span><div class="actions" style="margin:0"><button class="btn" data-act="conBack">← Meses</button><button class="btn primary" data-act="conPick">Pedidos del mes</button><button class="btn" data-act="conEdit">Editar</button><button class="btn" data-act="conDel">Eliminar</button></div></div>${warn.length?`<div class="cwarn">${warn.map(esc).join("<br>")}</div>`:""}${ord}</div>
+  const cobro=closed?rw("Cobrado al cierre",money(R.paidClose),"sub")+rw("Cobrado hasta hoy",money(R.paid),"sub")+rw("Por cobrar hoy",money(R.rev-R.paid),"sub"):rw("Cobrado",money(R.paid),"sub")+rw("Por cobrar",money(R.rev-R.paid),"sub");
+  const btns=closed?'<button class="btn" data-act="conBack">← Meses</button><button class="btn" data-act="conReopen">Reabrir mes</button><button class="btn" data-act="conDel">Eliminar</button>':'<button class="btn" data-act="conBack">← Meses</button><button class="btn primary" data-act="conPick">Pedidos del mes</button><button class="btn" data-act="conClose" title="Congela los números del mes">Cerrar mes</button><button class="btn" data-act="conEdit">Editar</button><button class="btn" data-act="conDel">Eliminar</button>';
+  const banner=closed?`<div class="cwarn" style="margin:0 0 8px"><b>Cerrado el ${esc(conDate(con.closed))}.</b> Vendido, consumo y ganancia están congelados: ya no cambian si suben los precios o se editan lotes. El cobro sí se mantiene al día.</div>`:"";
+  return `<div class="panel"><div class="panel-h"><h2>${esc(L)} ${closed?'<span class="tag g">Cerrado</span>':""}</h2><span class="muted">${R.n} pedido(s)${con.notes?" · "+esc(con.notes):""}</span><div class="actions" style="margin:0">${btns}</div></div>${banner}${warn.length?`<div class="cwarn" style="margin:0">${warn.map(esc).join("<br>")}</div>`:""}</div>
+  ${kpis}
+  <div class="panel"><div class="panel-h"><h2>Pedidos del mes</h2></div>${ord}</div>
   <div class="panel"><div class="panel-h"><h2>Por lote</h2><span class="muted">El costo de cada lote se reparte entre sus unidades vendidas este mes</span></div>${lotsTbl}</div>
-  <div class="panel"><div class="panel-h"><h2>Estado de cuenta · ${esc(L)}</h2></div><div class="ledger">${rw(`Vendido (${R.n} pedidos)`,money(R.rev),"")}${rw("Cobrado",money(R.paid),"sub")}${rw("Por cobrar",money(R.rev-R.paid),"sub")}${rw("Consumo de producción",money(R.cost),"")}${rw("Filamento",money(R.mat),"sub")}${rw("Insumos de lotes",money(R.sup),"sub")}${rw("Luz y otros costos",money(R.oth),"sub")}${rw("Insumos de pedidos",money(R.orderSup),"sub")}${rw("Resultado del mes",gainTxt(R.gain),"res")}${rw("Margen sobre lo vendido",margin,"sub")}</div></div>`;
+  <div class="panel"><div class="panel-h"><h2>Estado de cuenta · ${esc(L)}</h2><button class="btn" data-act="conCopy" title="Copia el estado de cuenta como imagen para pegarlo en WhatsApp, correo, etc.">Copiar imagen</button></div><div class="ledger">${rw(`Vendido (${R.n} pedidos)`,money(R.rev))}${cobro}${rw("Consumo de producción",money(R.cost))}${rw("Filamento",money(R.mat),"sub")}${rw("Insumos de lotes",money(R.sup),"sub")}${rw("Luz y otros costos",money(R.oth),"sub")}${rw("Insumos de pedidos",money(R.orderSup),"sub")}${rw("Resultado del mes",gainTxt(R.gain),"res")}${rw("Margen sobre lo vendido",`<span class="pv">${conMargin(R)}</span>`,"sub")}</div></div>`;
 }
+/* imagen del estado de cuenta (siempre con los datos reales, aunque estén ocultos en pantalla) */
+function conImage(con,R){
+  const F='"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif',K=2,pad=28,ph=12,fnt=(w,z)=>`${w} ${z}px ${F}`;
+  const cv=document.createElement("canvas"),g=cv.getContext("2d"),{lines,total}=conLines(R);
+  const mw=(t,f)=>{g.font=f;return g.measureText(t).width};
+  const fit=(t,f,w)=>{g.font=f;if(g.measureText(t).width<=w)return t;while(t.length>1&&g.measureText(t+"…").width>w)t=t.slice(0,-1);return t+"…"};
+  const fb=fnt(700,13),fn=fnt(400,14),f6=fnt(600,14),cell=(v,i)=>v==null?"—":i===0?nf(v):money(v);
+  const wn=CON_KEYS.map((k,i)=>Math.max(mw(CON_HEADS[i],fb),...lines.map(l=>mw(cell(l[k],i),f6)),mw(cell(total[k],i),f6))+2*ph);
+  const wName=Math.min(300,Math.max(mw("Lote",fb),...lines.map(l=>mw(l.name+(l.sub?"   "+l.sub:""),fn))))+2*ph;
+  const cols=[wName,...wn],TW=cols.reduce((a,b)=>a+b,0),W=Math.max(660,TW+2*pad),x0=(W-TW)/2,rowH=30,hh=34,top=pad+62,ledW=380,lh=27;
+  const led=[["Vendido ("+R.n+" pedidos)",money(R.rev),0],["Cobrado"+(R.frozen?" a la fecha":""),money(R.paid),1],["Por cobrar"+(R.frozen?" a la fecha":""),money(R.rev-R.paid),1],["Consumo de producción",money(R.cost),0],["Filamento",money(R.mat),1],["Insumos de lotes",money(R.sup),1],["Luz y otros costos",money(R.oth),1],["Insumos de pedidos",money(R.orderSup),1]];
+  const note=R.noLot.u?`${nf(R.noLot.u)} unidad(es) sin lote: su costo no está incluido.`:"";
+  const yLed=top+hh+lines.length*rowH+rowH+34,H=yLed+led.length*lh+64+26+(note?30:0)+pad;
+  cv.width=Math.round(W*K);cv.height=Math.round(H*K);g.scale(K,K);
+  const rr=(x,y,w,h,r)=>{g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h)};
+  g.fillStyle="#FFFFFF";g.fillRect(0,0,W,H);g.textBaseline="alphabetic";
+  g.fillStyle="#191512";g.font=fnt(700,21);g.fillText("Estado de cuenta · "+monthLabel(con.month),pad,pad+20);
+  g.fillStyle="#625C52";g.font=fnt(400,13);g.fillText(`${R.n} pedido${R.n!==1?"s":""} · ${new Date().toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"})}${con.closed?" · mes cerrado el "+conDate(con.closed):""}`,pad,pad+42);
+  g.font=fnt(800,13);try{g.letterSpacing="3px"}catch(e){}g.textAlign="right";g.fillStyle="#191512";g.fillText("ENIGMA STUDIO",W-pad,pad+20);g.textAlign="left";try{g.letterSpacing="0px"}catch(e){}
+  g.fillStyle="#EEEBE0";rr(x0,top,TW,hh,6);g.fill();g.fillStyle="#625C52";g.font=fb;
+  let x=x0;["Lote",...CON_HEADS].forEach((h,i)=>{if(i===0)g.fillText(h,x+ph,top+22);else{g.textAlign="right";g.fillText(h,x+cols[i]-ph,top+22);g.textAlign="left"}x+=cols[i]});
+  const colr=(k,v,dim)=>k==="gain"&&v!=null?(v>=0?"#0E8A4B":"#C0322B"):dim?"#8E887C":"#191512";
+  const rowAt=(l,y,bold)=>{x=x0;
+    if(l.dim||bold){g.fillStyle=l.dim?"#8E887C":"#191512";g.font=bold?fnt(700,14):fn;g.fillText(fit(l.name,g.font,wName-2*ph),x+ph,y+20)}
+    else{g.fillStyle="#191512";g.font=f6;g.fillText(l.name,x+ph,y+20);const w=mw(l.name,f6);if(l.sub){g.fillStyle="#7C7468";g.font=fn;g.fillText(fit(l.sub,fn,wName-2*ph-w-12),x+ph+w+12,y+20)}}
+    x+=wName;CON_KEYS.forEach((k,i)=>{g.textAlign="right";g.font=bold||k==="cost"||k==="gain"?fnt(700,14):fn;g.fillStyle=colr(k,l[k],l.dim);g.fillText(cell(l[k],i),x+wn[i]-ph,y+20);g.textAlign="left";x+=wn[i]})};
+  let y=top+hh;
+  for(const l of lines){rowAt(l,y,false);y+=rowH;g.fillStyle="#E5E1D5";g.fillRect(x0,y-1,TW,1)}
+  g.fillStyle="#191512";g.fillRect(x0,y,TW,2);rowAt({name:"Total",...total},y+2,true);y+=rowH;
+  /* estado de cuenta */
+  const lx=x0+TW-ledW,rx=x0+TW-ph;let yy=yLed;
+  for(const [t,v,sub] of led){g.font=sub?fnt(400,13.5):fnt(600,14.5);g.fillStyle=sub?"#625C52":"#191512";g.fillText(t,lx+(sub?16:0),yy);g.textAlign="right";g.fillText(v,rx,yy);g.textAlign="left";yy+=lh;g.fillStyle="#E5E1D5";g.fillRect(lx,yy-lh+9,ledW,1)}
+  g.fillStyle="#191512";g.fillRect(lx,yy-6,ledW,2);yy+=26;
+  g.font=fnt(700,22);g.fillText("Resultado del mes",lx,yy);g.textAlign="right";g.fillStyle=R.gain>=0?"#0E8A4B":"#C0322B";g.fillText(money(R.gain),rx,yy);g.textAlign="left";yy+=26;
+  g.font=fnt(400,13.5);g.fillStyle="#625C52";g.fillText("Margen sobre lo vendido",lx+16,yy);g.textAlign="right";g.fillText(conMargin(R),rx,yy);g.textAlign="left";
+  if(note){g.font=fnt(400,12);g.fillStyle="#7C7468";g.fillText(note,x0+ph,H-pad-4)}
+  return cv;
+}
+ACT.conCopy=async()=>{const con=by("consolidations",S.con);if(!con)return;
+  const blob=await new Promise(r=>conImage(con,conData(con)).toBlob(r,"image/png"));
+  try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);toast("Estado de cuenta copiado: pégalo en WhatsApp, correo, etc.")}
+  catch(e){console.error(e);download(blob,"estado_de_cuenta_"+con.month+".png");toast("No pude copiar al portapapeles; se descargó la imagen.",4500)}};
 ACT.row_ventas_consolidacion=id=>{S.con=id;renderAll();window.scrollTo(0,0)};
 ACT.conBack=()=>{S.con=null;renderAll()};
 ACT.conNew=()=>formModal({title:"Nuevo mes",values:{month:todayISO().slice(0,7)},fields:[{k:"month",label:"Mes",type:"month",req:1},{k:"notes",label:"Notas",type:"textarea",full:1}],save:o=>{
   if(D.consolidations.some(c=>c.month===o.month))return "Ya existe "+monthLabel(o.month)+".";
   const c=put("consolidations",{month:o.month,notes:o.notes,orderIds:[]});S.con=c.id;renderAll();setTimeout(()=>ACT.conPick(),60)}});
-ACT.conEdit=()=>{const con=by("consolidations",S.con);if(!con)return;formModal({title:"Editar mes",values:con,fields:[{k:"month",label:"Mes",type:"month",req:1},{k:"notes",label:"Notas",type:"textarea",full:1}],save:o=>{
+ACT.conEdit=()=>{const con=by("consolidations",S.con);if(!con)return;if(con.snap)return toast("Este mes está cerrado. Reábrelo primero.",4000);formModal({title:"Editar mes",values:con,fields:[{k:"month",label:"Mes",type:"month",req:1},{k:"notes",label:"Notas",type:"textarea",full:1}],save:o=>{
   if(D.consolidations.some(c=>c.month===o.month&&c.id!==con.id))return "Ya existe "+monthLabel(o.month)+".";
   put("consolidations",{...con,month:o.month,notes:o.notes});renderAll()}})};
 ACT.conDel=()=>{const con=by("consolidations",S.con);if(!con)return;if(!confirm(`¿Eliminar la consolidación de ${monthLabel(con.month)}? Los pedidos no se borran.`))return;del("consolidations",con.id);S.con=null;renderAll()};
 ACT.conPick=()=>{
-  const con=by("consolidations",S.con);if(!con)return;
+  const con=by("consolidations",S.con);if(!con)return;if(con.snap)return toast("Este mes está cerrado. Para cambiar sus pedidos, reábrelo con el lápiz.",4500);
   const mine=new Set(con.orderIds||[]),taken=new Set(D.consolidations.filter(c=>c.id!==con.id).flatMap(c=>c.orderIds||[]));
-  const list=D.orders.filter(o=>deriveStatus(o)!=="Cancelado - SP"&&!taken.has(o.id)).map(o=>({o,c:orderCalc(o),inM:String(o.date||"").slice(0,7)===con.month}))
+  const list=D.orders.filter(o=>deriveStatus(o)!=="Cancelado - SP"&&!taken.has(o.id)).map(o=>{const c=orderCalc(o),pr=ordProd(c),sale=deriveStatus(o);
+    return{o,c,inM:String(o.date||"").slice(0,7)===con.month,ok:sale==="Entregado"&&pr.done,sub:`${sale} · producción ${pr.done?"completa":"pendiente"}`,txt:norm([o.code,cliName(o.clientId),o.date,shortDate(o.date)].join(" "))}})
     .sort((a,b)=>(b.inM-a.inM)||String(b.o.date||"").localeCompare(String(a.o.date||""))||b.o.id-a.o.id);
   const first=!mine.size,A=list.filter(x=>x.inM),B=list.filter(x=>!x.inM);
-  const row=x=>`<label class="chk" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="cpk" value="${x.o.id}" ${mine.has(x.o.id)||(first&&x.inM)?"checked":""}><span style="flex:1"><b class="cod">${esc(x.o.code)}</b> · ${esc(cliName(x.o.clientId))} <span class="muted">· ${esc(shortDate(x.o.date))}</span></span><span>${x.c.total?money(x.c.total):'<span class="muted">sin precio</span>'}</span></label>`;
-  openModal(`<h3 style="margin-bottom:6px">Pedidos de ${esc(monthLabel(con.month))}</h3><p class="hint" style="margin:0 0 10px">Marca los pedidos que entran en este mes. Un pedido solo puede estar en un mes.</p><form id="cpf"><div style="max-height:52vh;overflow:auto">${A.length?`<div class="hint" style="margin:6px 0"><b>Con fecha de ${esc(monthLabel(con.month))}</b></div>${A.map(row).join("")}`:""}${B.length?`<div class="hint" style="margin:14px 0 6px"><b>Otros pedidos disponibles</b></div>${B.map(row).join("")}`:""}${list.length?"":'<p class="muted">No hay pedidos disponibles.</p>'}</div><div class="actions" style="margin-top:14px"><button type="button" class="btn" id="cpall">Marcar los del mes</button><button type="button" class="btn" id="cpnone">Limpiar</button><span style="flex:1"></span><button type="button" class="btn" id="cpcancel">Cancelar</button><button class="btn primary" type="submit">Guardar</button></div></form>`,true);
-  const boxes=()=>[...modalCard.querySelectorAll(".cpk")],inM=new Set(A.map(x=>x.o.id));
-  $("#cpall").onclick=()=>boxes().forEach(i=>{if(inM.has(+i.value))i.checked=true});
-  $("#cpnone").onclick=()=>boxes().forEach(i=>{i.checked=false});
+  const row=x=>`<label class="chk cprow" data-t="${esc(x.txt)}" data-ok="${x.ok?1:0}" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="cpk" value="${x.o.id}" ${mine.has(x.o.id)||(first&&x.inM)?"checked":""}><span style="flex:1"><b class="cod">${esc(x.o.code)}</b> · ${esc(cliName(x.o.clientId))} <span class="muted">· ${esc(shortDate(x.o.date))}</span><br><small class="muted">${esc(x.sub)}</small></span><span>${x.c.total?money(x.c.total):'<span class="muted">sin precio</span>'}</span></label>`;
+  const grp=(t,a)=>a.length?`<div class="cpgrp"><div class="hint" style="margin:10px 0 4px"><b>${t}</b></div>${a.map(row).join("")}</div>`:"";
+  openModal(`<h3 style="margin-bottom:6px">Pedidos de ${esc(monthLabel(con.month))}</h3><p class="hint" style="margin:0 0 10px">Marca los pedidos que entran en este mes. Un pedido solo puede estar en un mes.</p><form id="cpf"><div class="actions" style="margin:0 0 6px;align-items:center"><input class="in" id="cpq" type="search" placeholder="Buscar cliente o código…" style="max-width:260px"><button type="button" class="chip" id="cpok" aria-pressed="false" title="Muestra solo los pedidos entregados y con la producción completa">Solo completos y entregados</button></div><div style="max-height:46vh;overflow:auto">${grp("Con fecha de "+esc(monthLabel(con.month)),A)}${grp("Otros pedidos disponibles",B)}${list.length?"":'<p class="muted">No hay pedidos disponibles.</p>'}</div><div class="actions" style="margin-top:14px"><button type="button" class="btn" id="cpall">Marcar los del mes</button><button type="button" class="btn" id="cpvis">Marcar los visibles</button><button type="button" class="btn" id="cpnone">Limpiar</button><span style="flex:1"></span><button type="button" class="btn" id="cpcancel">Cancelar</button><button class="btn primary" type="submit">Guardar</button></div></form>`,true);
+  const rows=()=>[...modalCard.querySelectorAll(".cprow")],inM=new Set(A.map(x=>x.o.id));let only=false;
+  const apply=()=>{const q=norm($("#cpq").value);rows().forEach(r=>{const hide=(q&&!r.dataset.t.includes(q))||(only&&r.dataset.ok!=="1");r.style.display=hide?"none":"flex"});
+    modalCard.querySelectorAll(".cpgrp").forEach(g=>{g.style.display=[...g.querySelectorAll(".cprow")].some(r=>r.style.display!=="none")?"":"none"})};
+  $("#cpq").oninput=apply;
+  $("#cpok").onclick=()=>{only=!only;$("#cpok").setAttribute("aria-pressed",only);apply()};
+  $("#cpall").onclick=()=>rows().forEach(r=>{if(inM.has(+r.querySelector(".cpk").value))r.querySelector(".cpk").checked=true});
+  $("#cpvis").onclick=()=>rows().forEach(r=>{if(r.style.display!=="none")r.querySelector(".cpk").checked=true});
+  $("#cpnone").onclick=()=>rows().forEach(r=>{r.querySelector(".cpk").checked=false});
   $("#cpcancel").onclick=closeModal;
-  $("#cpf").onsubmit=e=>{e.preventDefault();put("consolidations",{...con,orderIds:boxes().filter(i=>i.checked).map(i=>+i.value)});closeModal();renderAll()};
+  $("#cpf").onsubmit=e=>{e.preventDefault();put("consolidations",{...con,orderIds:rows().map(r=>r.querySelector(".cpk")).filter(i=>i.checked).map(i=>+i.value)});closeModal();renderAll()};
 };
+ACT.conClose=()=>{
+  const con=by("consolidations",S.con);if(!con||con.snap)return;
+  const R=consolCalc(con),L=monthLabel(con.month);if(!R.n)return toast("Este mes no tiene pedidos para cerrar.",4000);
+  const pend=R.orders.filter(o=>!o.canc&&!o.prod.done);
+  if(!pend.length){if(confirm(`¿Cerrar ${L}? Sus números quedan congelados: los cambios de precios o de lotes ya no lo afectan.`))conFreeze(con);return}
+  const det=p=>[p.noLot?p.noLot+" sin lote":"",p.open?p.open+" sin finalizar":""].filter(Boolean).join(" · ");
+  openModal(`<h3 style="margin-bottom:6px">Hay pedidos sin producción completa</h3><p class="hint" style="margin:0 0 10px">${pend.length} pedido(s) de ${esc(L)} aún no tienen todos sus lotes asignados y finalizados, así que su costo está incompleto. Lo habitual es sacarlos de este mes para consolidarlos cuando se fabriquen.</p><div style="max-height:38vh;overflow:auto">${pend.slice(0,12).map(o=>`<div style="padding:7px 0;border-bottom:1px solid var(--line)"><b class="cod">${esc(o.code)}</b> · ${esc(o.cli)} <span class="muted">· ${esc(det(o.prod))}</span></div>`).join("")}${pend.length>12?`<p class="muted" style="margin:8px 0 0">y ${pend.length-12} más…</p>`:""}</div><div class="actions" style="margin-top:14px"><button type="button" class="btn" id="ccx">Cancelar</button><span style="flex:1"></span><button type="button" class="btn" id="cci">Cerrar igual</button><button type="button" class="btn primary" id="ccr">Sacarlos del mes y cerrar</button></div>`);
+  $("#ccx").onclick=closeModal;
+  $("#cci").onclick=()=>conFreeze(con);
+  $("#ccr").onclick=()=>{const ids=new Set(pend.map(o=>o.id)),c2={...con,orderIds:(con.orderIds||[]).filter(id=>!ids.has(id))};put("consolidations",c2);conFreeze(c2)};
+};
+ACT.conReopen=()=>{const con=by("consolidations",S.con);if(!con||!con.snap)return;
+  if(!confirm(`¿Reabrir ${monthLabel(con.month)}? Se descarta la foto congelada y los números se volverán a calcular con los precios y lotes actuales.`))return;
+  const{snap,closed,...rest}=con;put("consolidations",rest);renderAll()};
+
+/* botón de la carita: ocultar / mostrar datos privados */
+ACT.privMode=()=>{S.priv=!S.priv;try{localStorage.setItem("enigma_priv",S.priv?"1":"0")}catch(e){}renderBar();if(S.priv)pvScan(document.body)};
 
 /* ================= DISEÑO: fichas técnicas ================= */
 VIEWS.diseno=()=>{const k=curSub("diseno");return k==="productos"?(S.pr?viewProductProfile():viewProducts()):k==="modelos"?viewModels():S.fd?viewFichaEditor():viewFichas()};
