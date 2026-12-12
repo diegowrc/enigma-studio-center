@@ -49,9 +49,14 @@ h1,h2,h3{margin:0;letter-spacing:-.01em}h2{font-size:18px}h3{font-size:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.chip small{opacity:.7}
 .stats{display:grid;grid-template-columns:repeat(6,1fr);background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .stats.s4{grid-template-columns:repeat(4,1fr)}
+.stats.s5{grid-template-columns:repeat(5,1fr)}
+.today{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.today-i{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.today-i:hover{background:var(--soft)}.today-i b{font-size:22px;letter-spacing:-.01em;line-height:1.1}.today-i span{font-size:12px;color:var(--mute)}.today-i.hot{border-color:var(--warn)}
+.mes-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .stat{padding:14px 18px;border-left:1px solid var(--line)}.stat:first-child{border-left:0}
 .stat b{display:block;font-size:23px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.stat span{font-size:13px;color:var(--mute)}.stat small{display:block;font-size:12px;color:var(--mute)}
-@media(max-width:900px){.stats,.stats.s4{grid-template-columns:repeat(2,1fr)}.stat{border-left:0!important;border-top:1px solid var(--line)}}
+@media(max-width:900px){.stats,.stats.s4,.stats.s5{grid-template-columns:repeat(2,1fr)}.stat{border-left:0!important;border-top:1px solid var(--line)}}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}.tbl tr:last-child td{border-bottom:0}
@@ -632,45 +637,72 @@ ACT.editMode=()=>{
   setTimeout(()=>$("#pw")?.focus(),30)};
 
 /* ================= INICIO ================= */
+/* ================= INICIO: «Para hoy», mes en curso / meses cerrados ================= */
+S.mes="cur";
+const closedCons=()=>D.consolidations.filter(c=>c.snap);
+/* regla interna: cada pedido pertenece a un mes cerrado, o al «Mes en curso» si no está en ninguno */
+const closedMap=()=>{const m=new Map();for(const c of closedCons())for(const id of c.orderIds||[])m.set(id,c);return m};
+function mesSel(){const v=S.mes||"cur";if(v==="cur"||v==="all")return{kind:v};const c=by("consolidations",+v);return c&&c.snap?{kind:"closed",con:c}:{kind:"cur"}}
+function mesData(sel){
+  if(sel.kind==="closed")return{R:conData(sel.con),frozen:true};
+  const cm=closedMap(),cmon=new Set(closedCons().map(c=>c.month));
+  const ids=D.orders.filter(o=>!(sel.kind==="cur"&&cm.has(o.id))&&deriveStatus(o)!=="Cancelado - SP").map(o=>o.id);
+  return{R:consolCalc({month:"",orderIds:ids,testScope:sel.kind==="all"?()=>true:l=>!cmon.has(String(l.date||"").slice(0,7))}),frozen:false};
+}
+/* registrado → producido → entregado → cobrado; el resultado solo cuenta lo ya producido (provisional) salvo en meses cerrados */
+function mesKpi(R,frozen){
+  const os=R.orders.filter(o=>!o.canc),sum=f=>os.filter(f).reduce((a,o)=>a+o.rev,0);
+  const falta=os.filter(o=>!o.prod.done).length,prodV=sum(o=>o.prod.done),result=frozen?R.net:R.prodNet,base=frozen?R.rev:prodV;
+  return{n:os.length,reg:R.rev,prodV,done:os.length-falta,falta,ent:sum(o=>o.sale==="Entregado"),nEnt:os.filter(o=>o.sale==="Entregado").length,cob:sum(o=>o.paid),debe:sum(o=>o.prod.done&&!o.paid),result,margin:base>0?result/base:null};
+}
 VIEWS.dash=()=>{
   refreshOrderStatus();
   const L=allLots(),M=stockMap(),OC=D.orders.filter(o=>!o.cancelled).map(o=>orderCalc(o));
-  const sum=k=>L.reduce((a,l)=>a+l[k],0);
-  const used=L.filter(l=>consumes(l.lot));
-  const stats=`<div class="stats">
-   <div class="stat"><b>${L.length}</b><span>lotes</span><small>${nf(sum("ok"),0)} piezas buenas</small></div>
-   <div class="stat"><b>${nf(sum("min")/60,1)} h</b><span>impresas</span><small>${D.equipment.length} equipo(s)</small></div>
-   <div class="stat"><b>${nf(sum("g"),0)} g</b><span>filamento usado</span><small>${nf(sum("fail"),0)} piezas falladas</small></div>
-   <div class="stat"><b>${money(sum("cost"))}</b><span>costo total</span><small>luz ${money(sum("elec"))} · insumos ${money(sum("costSup"))}</small></div>
-   <div class="stat"><b>${money(sum("revenue"))}</b><span>ventas con lote</span><small>de pedidos asignados</small></div>
-   <div class="stat"><b class="${sum("net")>=0?"pos":"neg"}">${money(sum("net"))}</b><span>ganancia neta</span><small>ventas − material − luz − insumos</small></div></div>`;
-  const paid=OC.filter(c=>c.o.paid),unp=OC.filter(c=>!c.o.paid),made=unp.filter(c=>c.delivered>0||(c.qty>0&&c.made>=c.qty)),pend=unp.filter(c=>!made.includes(c));
-  const sumT=a=>a.reduce((s,c)=>s+c.total,0);
-  const sales=`<div class="stats s4" style="margin-top:16px"><div class="stat"><b class="pos">${money(sumT(paid))}</b><span>recaudado</span><small>${paid.length} pedidos pagados</small></div>
-   <div class="stat"><b class="${made.length?"neg":""}">${money(sumT(made))}</b><span>nos deben</span><small>${made.length} fabricados, sin pagar</small></div>
-   <div class="stat"><b>${money(sumT(pend))}</b><span>en potencia</span><small>${pend.length} por fabricar, sin pagar</small></div>
-   <div class="stat"><b>${money(sumT(OC))}</b><span>ventas totales</span><small>${OC.filter(c=>c.total<=0&&!(c.ds.length&&c.ds.every(d=>d.gift))).length} sin precio</small></div></div>`;
-  const ready=OC.filter(c=>c.P.some(p=>p.available>0)),nolote=OC.filter(c=>orderAllowsLot(c.o)&&prodInfo(c).noLot>0);
-  const oi=(c,btn)=>`<div class="item"><div><b>${esc(cliName(c.o.clientId))}</b> <span class="cod">${ordMark(c.o)}${esc(c.o.code)}</span><div class="muted">${c.ds.map(d=>nz(d.qty)+" × "+esc(odName(d))).join(", ")}</div></div>${btn}</div>`;
-  const lists=`<div class="grid g2e"><div class="panel"><div class="panel-h"><h2>Listos para entregar</h2></div><div class="pending-list">${ready.length?ready.map(c=>oi(c,`<button class="btn small" data-act="deliver" data-id="${c.o.id}">Entregar</button>`)).join(""):'<p class="muted" style="margin:0">Nada fabricado pendiente de entrega.</p>'}</div></div>
-   <div class="panel"><div class="panel-h"><h2>Pedidos sin producción asignada</h2></div><div class="pending-list">${nolote.length?nolote.slice(0,8).map(c=>oi(c,`<button class="btn small" data-act="orderToLot" data-id="${c.o.id}">Crear lote</button>`)).join(""):'<p class="muted" style="margin:0">Todos los pedidos tienen lote.</p>'}</div></div></div>`;
-  /* inventario de filamento: bobinas deslizables */
-  let inv="";for(const m of D.materials){const t=matStat(m,M),col=swatch(m.color);
-    inv+=`<button type="button" class="spool-card" data-act="spoolOpen" data-id="${m.id}" title="${esc(matFull(m))}">${spoolSvg(col,t.left,t.pct)}<b>${esc(m.color||m.code)}</b><span class="cod">${esc(m.code)}</span><small class="${t.pct<20?"low":""}">${nf(t.pct,0)} % · ${nf(Math.max(0,t.left),0)} g</small></button>`}
+  const sel=mesSel(),MD=mesData(sel),R=MD.R,K=mesKpi(R,MD.frozen),cm=closedMap();
+  const mt=(o,always)=>{const c=cm.get(o.id);return c?`<span class="tag" title="Pedido de un mes ya cerrado">${esc(monthLabel(c.month))} · cerrado</span>`:always?'<span class="tag w">Mes en curso</span>':""};
+  const urgFirst=(a,b)=>(b.o.urgent?1:0)-(a.o.urgent?1:0)||String(a.o.date||"").localeCompare(String(b.o.date||""));
+  const urg=OC.filter(c=>c.o.urgent&&deriveStatus(c.o)!=="Entregado");
+  const ready=OC.filter(c=>c.P.some(p=>p.available>0)).sort(urgFirst),nolote=OC.filter(c=>orderAllowsLot(c.o)&&prodInfo(c).noLot>0).sort(urgFirst);
+  const debe=OC.filter(c=>!c.o.paid&&c.total>0&&(c.delivered>0||(c.qty>0&&c.made>=c.qty))).sort(urgFirst),debeT=debe.reduce((a,c)=>a+c.total,0);
   const low=lowItems(M);
-  const byDay={};for(const l of used)for(const e of l.eq)if(e.min>0&&l.lot.date)byDay[l.lot.date]=(byDay[l.lot.date]||0)+e.min;
-  const days=Object.keys(byDay).sort(),dl=[],dv=[];
-  if(days.length)for(let t=new Date(days[0]+"T12:00:00");t<=new Date(days.at(-1)+"T12:00:00");t.setDate(t.getDate()+1)){const k=new Date(t.getTime()-t.getTimezoneOffset()*6e4).toISOString().slice(0,10);dl.push(k);dv.push((byDay[k]||0)/60)}
-  const dayChart=dl.length?barChart(dl.map(shortDate),dv,{fmt:v=>nf(v,v%1?1:0)+" h",tipFn:i=>`<b>${shortDate(dl[i])}</b><br>${hm(dv[i]*60)}`}):'<p class="muted">Sin datos de tiempo.</p>';
-  const Ls=[...L].sort((a,b)=>(a.lot.date||"").localeCompare(b.lot.date||"")||a.lot.id-b.lot.id);let cv=0,cc=0;const sv=[],sc=[],sn=[];
-  for(const l of Ls){cv+=l.revenue;cc+=l.cost;sv.push(cv);sc.push(cc);sn.push(cv-cc)}
-  const growth=Ls.length?lineChart(Ls.map(l=>l.lot.code),[{name:"Ventas",color:"#0E8A4B",values:sv},{name:"Costo",color:"#C0322B",values:sc},{name:"Neta",color:"var(--accent)",values:sn,w:3.5}],{fmt:v=>(v<0?"−$":"$")+nf(Math.abs(v),0),tipFn:i=>`<b>${esc(Ls[i].lot.code)}</b><br>Ventas ${money(sv[i])}<br>Costo ${money(sc[i])}<br>Neta ${money(sn[i])}`}):'<p class="muted">Aún no hay lotes.</p>';
-  return `<div class="dash-wrap"><div class="dash-main">${low.length?`<button type="button" class="panel lowbar" data-act="lowOpen" aria-label="Ver detalle del stock bajo"><span><b class="warn">Stock bajo (${low.length}):</b> ${low.map(x=>esc(x.short)+" <span class=\"muted\">("+nf(x.stock,0)+(x.type==="Material"?" g":" u")+")</span>").join(" · ")}</span><span class="warn">Ver detalle ›</span></button>`:""}${stats}${sales}${lists}
-   <div class="panel"><div class="panel-h"><h2>Filamento</h2><span class="muted">Toca una bobina para ver el detalle</span><div class="spool-nav"><button type="button" class="btn small ghost" data-act="spoolScroll" data-d="-1" aria-label="Anterior">‹</button><button type="button" class="btn small ghost" data-act="spoolScroll" data-d="1" aria-label="Siguiente">›</button></div></div>${inv?`<div class="spools" id="spools">${inv}</div>`:'<p class="muted">Registra materiales en Inventario.</p>'}</div>
-   <div class="panel"><div class="panel-h"><h2>Horas de impresión por día</h2></div>${dayChart}</div>
-   <div class="panel"><div class="panel-h"><h2>Ganancia vs. lotes</h2><span class="muted">Acumulado</span></div><div class="legend"><span><i style="background:#0E8A4B"></i>Ventas</span><span><i style="background:#C0322B"></i>Costo</span><span><i style="background:var(--accent);height:4px"></i>Neta</span></div>${growth}</div>
-   <div class="panel"><div class="panel-h"><h2>Últimos lotes</h2><button class="btn small" data-act="goLots">Ver todos</button></div>${lotsTable([...L].reverse().slice(0,8))}</div></div><aside class="dash-side grid">${sideHtml()}</aside></div>`;
+  /* 1) para hoy */
+  const tdy=(n,t,att,hot)=>`<button type="button" class="today-i ${hot?"hot":""}" ${att}><b>${n}</b><span>${t}</span></button>`;
+  const today=`<div class="today">${tdy(urg.length,"‼️ urgentes",'data-act="urgOpen"',urg.length)}${tdy(ready.length,"listos para entregar",'data-act="goPanel" data-t="p-ready"')}${tdy(nolote.length,"sin producción asignada",'data-act="goPanel" data-t="p-nolot"')}${tdy(money(debeT),`nos deben · ${debe.length}`,'data-act="goPanel" data-t="p-debe"',debe.length)}${tdy(low.length,"stock bajo",'data-act="lowOpen"',low.length)}</div>`;
+  /* 2) mes y cinco cifras */
+  const closed=closedCons().sort((a,b)=>String(b.month).localeCompare(String(a.month))),cur=sel.kind==="closed"?String(sel.con.id):sel.kind;
+  const note=sel.kind==="closed"?`Cerrado el ${esc(conDate(sel.con.closed))}. Los números están congelados; el cobro sigue al día.`:sel.kind==="all"?"Todos los pedidos registrados.":"Pedidos que aún no están en un mes cerrado.";
+  const bar=`<div class="mes-bar"><select class="in" id="mes" style="width:auto" aria-label="Mes"><option value="cur" ${cur==="cur"?"selected":""}>Mes en curso</option>${closed.map(c=>`<option value="${c.id}" ${cur===String(c.id)?"selected":""}>${esc(monthLabel(c.month))} · cerrado</option>`).join("")}<option value="all" ${cur==="all"?"selected":""}>Todo el tiempo</option></select><span class="muted">${note}</span></div>`;
+  const prov=!MD.frozen&&K.falta?" · provisional":"";
+  const kpis=`<div class="stats s5" style="margin-top:10px">${conKpi(money(K.reg),"registrado",`${K.n} pedido${K.n!==1?"s":""} · precio potencial`)}${conKpi(money(K.prodV),"producido",K.falta?`${K.done} completo${K.done!==1?"s":""} · faltan ${K.falta} por producir`:`${K.done} completo${K.done!==1?"s":""}`)}${conKpi(money(K.ent),"entregado",`${K.nEnt} pedido${K.nEnt!==1?"s":""}`)}${conKpi(money(K.cob),"cobrado",`nos deben ${money(K.debe)}`,"pos")}${conKpi(money(K.result),"resultado",`margen <span class="pv">${K.margin==null?"—":nf(K.margin*100,1)+" %"}</span>${prov}`,K.result>=0?"pos":"neg")}</div>`;
+  /* 3) para entregar / sin producción / por cobrar (urgentes primero) */
+  const oi=(c,btn,tag)=>`<div class="item"><div><b>${esc(cliName(c.o.clientId))}</b> <span class="cod">${ordMark(c.o)}${esc(c.o.code)}</span> ${tag||""}<div class="muted">${c.ds.map(d=>nz(d.qty)+" × "+esc(odName(d))).join(", ")}</div></div>${btn}</div>`;
+  const em=t=>`<p class="muted" style="margin:0">${t}</p>`;
+  const lists=`<div class="grid g3"><div class="panel" id="p-ready"><div class="panel-h"><h2>Listos para entregar</h2></div><div class="pending-list">${ready.length?ready.slice(0,8).map(c=>oi(c,`<button class="btn small" data-act="deliver" data-id="${c.o.id}">Entregar</button>`,mt(c.o))).join(""):em("Nada por entregar.")}</div></div>
+  <div class="panel" id="p-nolot"><div class="panel-h"><h2>Sin producción asignada</h2></div><div class="pending-list">${nolote.length?nolote.slice(0,8).map(c=>oi(c,`<button class="btn small" data-act="orderToLot" data-id="${c.o.id}">Crear lote</button>`,mt(c.o))).join(""):em("Todo tiene lote.")}</div></div>
+  <div class="panel" id="p-debe"><div class="panel-h"><h2>Por cobrar</h2><span class="muted">${money(debeT)}</span></div><div class="pending-list">${debe.length?debe.slice(0,8).map(c=>oi(c,`<div style="text-align:right"><b>${money(c.total)}</b><br><button class="btn small ghost" data-act="goOrder" data-id="${c.o.id}">Abrir</button></div>`,mt(c.o,true))).join(""):em("Nadie te debe.")}${debe.length>8?`<p class="muted" style="margin:8px 0 0">y ${debe.length-8} más…</p>`:""}</div></div></div>`;
+  /* 4) producción en curso: lotes activos + horas pendientes */
+  const act=L.filter(l=>["Pendiente","En proceso"].includes(l.lot.status)).sort((a,b)=>(a.lot.date||"").localeCompare(b.lot.date||"")||a.lot.id-b.lot.id),actMin=act.reduce((a,l)=>a+nz(l.min),0);
+  let nlU=0,nlMin=0;for(const c of nolote)c.ds.forEach((d,i)=>{const free=Math.max(0,c.P[i].qty-c.P[i].assigned);if(!free)return;nlU+=free;nlMin+=free*specCalc(fichaFor(d.productId,d.modelId)?.arts||[],1).min});
+  const totMin=actMin+nlMin;
+  const prodP=`<div class="panel"><div class="panel-h"><h2>Producción en curso</h2><span class="muted">${totMin>0?"≈ "+hm(totMin)+" por imprimir":"Sin carga pendiente"}</span></div><div class="muted" style="margin:0 0 8px;font-size:13px">Lotes activos ${hm(actMin)} · pedidos sin lote ${nlU?`${nf(nlU)} u. ≈ ${hm(nlMin)} (según la ficha técnica)`:"ninguno"}</div>${act.length?`<div class="pending-list">${act.slice(0,6).map(l=>`<div class="item"><div><b class="cod">${esc(l.lot.code)}</b> ${l.lot.description?esc(l.lot.description)+" ":""}<span class="tag">${esc(l.lot.status)}</span>${l.lot.destino&&l.lot.destino!=="VENTA"?` <span class="tag">${esc(l.lot.destino)}</span>`:""}<div class="muted">${nf(D.lotDetails.filter(d=>d.lotId===l.lot.id).reduce((a,d)=>a+nz(d.qty),0))} piezas · ≈ ${hm(l.min)}</div></div><button class="btn small ghost" data-act="goLot" data-id="${l.lot.id}">Abrir</button></div>`).join("")}${act.length>6?`<p class="muted" style="margin:8px 0 0">y ${act.length-6} más…</p>`:""}</div>`:em("No hay lotes pendientes ni en proceso.")}</div>`;
+  /* 5) filamento: solo las bobinas bajas (con «Ver todas») */
+  const lowIds=new Set(low.filter(x=>x.type==="Material").map(x=>x.id)),mats=S.allSpools?D.materials:D.materials.filter(m=>lowIds.has(m.id));
+  let inv="";for(const m of mats){const t=matStat(m,M),col=swatch(m.color);
+    inv+=`<button type="button" class="spool-card" data-act="spoolOpen" data-id="${m.id}" title="${esc(matFull(m))}">${spoolSvg(col,t.left,t.pct)}<b>${esc(m.color||m.code)}</b><span class="cod">${esc(m.code)}</span><small class="${t.pct<20?"low":""}">${nf(t.pct,0)} % · ${nf(Math.max(0,t.left),0)} g</small></button>`}
+  const filP=`<div class="panel"><div class="panel-h"><h2>Filamento</h2><span class="muted">${S.allSpools?"Todas las bobinas":lowIds.size?`${lowIds.size} bobina${lowIds.size!==1?"s":""} baja${lowIds.size!==1?"s":""}`:"Todo al día"}</span><div class="spool-nav">${mats.length>1?'<button type="button" class="btn small ghost" data-act="spoolScroll" data-d="-1" aria-label="Anterior">‹</button><button type="button" class="btn small ghost" data-act="spoolScroll" data-d="1" aria-label="Siguiente">›</button>':""}<button type="button" class="btn small ghost" data-act="spoolAll">${S.allSpools?"Solo las bajas":"Ver todas"}</button></div></div>${inv?`<div class="spools" id="spools">${inv}</div>`:em("Ninguna bobina está baja.")}</div>`;
+  return `<div class="dash-wrap"><div class="dash-main">${today}${bar}${kpis}${lists}${prodP}${filP}</div><aside class="dash-side grid">${sideHtml()}</aside></div>`;
 };
+ACT.goPanel=el=>{const p=document.getElementById(el.dataset.t);if(p)p.scrollIntoView({behavior:"smooth",block:"start"})};
+ACT.goOrder=el=>{closeModal();setTab("ventas","pedidos");openOrder(+el.dataset.id)};
+ACT.goLot=el=>{setTab("prod","lotes");openLot(+el.dataset.id)};
+ACT.spoolAll=()=>{S.allSpools=!S.allSpools;renderAll()};
+ACT.urgOpen=()=>{
+  const list=D.orders.filter(o=>o.urgent&&!o.cancelled&&deriveStatus(o)!=="Entregado").map(o=>({o,c:orderCalc(o)}));
+  if(!list.length)return toast("No hay pedidos urgentes pendientes.");
+  openModal(`<h3 style="margin-bottom:6px">‼️ Pedidos urgentes</h3><p class="hint" style="margin:0 0 10px">Pendientes de entrega.</p>${list.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><div><b>${esc(cliName(x.o.clientId))}</b> <span class="cod">${esc(x.o.code)}</span><div class="muted">${x.c.ds.map(d=>nz(d.qty)+" × "+esc(odName(d))).join(", ")} · ${x.c.qty>0&&x.c.made>=x.c.qty?"ya fabricado":"por fabricar"}</div></div><button type="button" class="btn small" data-act="goOrder" data-id="${x.o.id}">Abrir</button></div>`).join("")}<div class="actions" style="margin-top:12px"><button type="button" class="btn" id="urgx">Cerrar</button></div>`);
+  $("#urgx").onclick=closeModal};
+document.addEventListener("change",e=>{if(e.target.id==="mes"){S.mes=e.target.value;S.starName=undefined;S.fx=true;renderAll()}});
+
 ACT.goLots=()=>setTab("prod","lotes");
 /* carrusel infinito de bobinas: 3 copias, salto invisible al cruzar los bordes + arrastre con mouse */
 VIEWS.dash_after=()=>{
@@ -1125,7 +1157,7 @@ ACT.odSave=()=>{if(odSave()){closeModal();toast("Pedido guardado");renderAll()}}
 ACT.odSaveLot=()=>{const o=odSave();if(o){closeModal();newLotFromOrder(o.id)}};
 ACT.odRemove=()=>{if(!confirm("¿Eliminar este pedido y sus asignaciones a lotes?"))return;const id=S.od.id;D.orderDetails.filter(d=>d.orderId===id).forEach(d=>{delWhere("allocations",a=>a.orderDetailId===d.id);del("orderDetails",d.id)});delWhere("movements",m=>m.auto&&m.orderId===id);del("orders",id);closeModal();toast("Pedido eliminado");renderAll()};
 
-/* ================= VENTAS: consolidación mensual (estado de cuenta) ================= */
+/* ================= VENTAS: consolidación mensual (resumen del mes) ================= */
 S.con=null;
 const monthLabel=m=>{const[y,mo]=String(m||"").split("-").map(Number);if(!y||!mo)return"Sin mes";const t=new Date(y,mo-1,1).toLocaleDateString("es",{month:"long",year:"numeric"});return t.charAt(0).toUpperCase()+t.slice(1)};
 const conDate=d=>new Date(d+"T12:00:00").toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"});
@@ -1137,7 +1169,7 @@ function ordProd(c){
     noLot+=Math.max(0,nz(d.qty)-asg)}
   return{qty,noLot,open,done:qty>0&&noLot===0&&open===0};
 }
-/* calcula el estado de cuenta de un mes: por lote (consumo / vendido / ganancia) y totales.
+/* calcula el resumen de un mes: por lote (consumo / vendido / ganancia) y totales.
    El costo de cada lote se reparte entre las unidades asignadas a los pedidos del mes (igual que orderCalc). */
 function consolCalc(con){
   const lotCache={},lcOf=lot=>lotCache[lot.id]??=lotCalc(lot),rows={};
@@ -1169,13 +1201,15 @@ function consolCalc(con){
   for(const r of R.rows){r.cost=r.mat+r.sup+r.oth;r.gain=r.rev-r.cost;R.mat+=r.mat;R.sup+=r.sup;R.oth+=r.oth}
   R.cost=R.mat+R.sup+R.oth+R.orderSup;R.gain=R.rev-R.cost;R.n=R.orders.length;
   /* lotes de PRUEBA del mes: su costo no está en ningún pedido, pero es plata gastada */
-  const tl=D.lots.filter(l=>l.destino==="PRUEBA"&&countsAsMade(l)&&String(l.date||"").slice(0,7)===con.month).map(l=>{const lc=lotCalc(l);return{code:l.code,desc:l.description||"",mat:lc.costMat,sup:lc.costSup,oth:lc.elec+lc.extra,cost:lc.cost}});
+  const tl=D.lots.filter(l=>l.destino==="PRUEBA"&&countsAsMade(l)&&(con.testScope?con.testScope(l):String(l.date||"").slice(0,7)===con.month)).map(l=>{const lc=lotCalc(l);return{code:l.code,desc:l.description||"",mat:lc.costMat,sup:lc.costSup,oth:lc.elec+lc.extra,cost:lc.cost}});
   R.tests={n:tl.length,cost:tl.reduce((a,t)=>a+t.cost,0),lots:tl};R.net=R.gain-R.tests.cost;
+  R.prodNet=R.orders.filter(o=>o.prod.done&&!o.canc).reduce((a,o)=>a+o.gain,0)-R.tests.cost;   /* provisional: solo lo ya producido */
   return R;
 }
 /* «foto» del mes al cerrarlo: solo datos simples, sin referencias a lotes ni precios actuales */
 const r4=v=>Math.round((v||0)*1e4)/1e4;
 function consolShot(R){return{at:todayISO(),n:R.n,net:r4(R.net),gift:{u:R.gift.u,cost:r4(R.gift.cost)},tests:{n:R.tests.n,cost:r4(R.tests.cost),lots:R.tests.lots.map(t=>({code:t.code,desc:t.desc,mat:r4(t.mat),sup:r4(t.sup),oth:r4(t.oth),cost:r4(t.cost)}))},rev:r4(R.rev),paid:r4(R.paid),cost:r4(R.cost),gain:r4(R.gain),mat:r4(R.mat),sup:r4(R.sup),oth:r4(R.oth),orderSup:r4(R.orderSup),noLot:{u:R.noLot.u,rev:r4(R.noLot.rev)},skipped:R.skipped,noPrice:R.noPrice,cancelled:R.cancelled,
+  prods:prodAgg(R.orders.map(o=>o.id),true).map(a=>({id:a.id,p:a.p,u:a.u,n:a.n,v:r4(a.v),g:r4(a.g)})),
   rows:R.rows.map(r=>({code:r.lot.code,desc:r.lot.description||"",u:r.u,mat:r4(r.mat),sup:r4(r.sup),oth:r4(r.oth),cost:r4(r.cost),rev:r4(r.rev),gain:r4(r.gain)})),
   orders:R.orders.map(o=>({id:o.id,urg:o.urg,gifts:o.gifts,code:o.code,cli:o.cli,date:o.date,sale:o.sale,paid:o.paid,canc:o.canc,rev:r4(o.rev),cost:r4(o.cost),gain:r4(o.gain),prod:{done:o.prod.done,noLot:o.prod.noLot,open:o.prod.open}}))}}
 /* datos que se muestran: en vivo si el mes está abierto; la foto congelada si está cerrado (solo el cobro se mantiene al día) */
@@ -1207,7 +1241,7 @@ const conProdTag=p=>{if(p.done)return '<span class="tag g">Producción completa<
 function viewConsol(){refreshOrderStatus();const con=S.con&&by("consolidations",S.con);return con?viewConMonth(con):viewConList()}
 function viewConList(){
   const rows=[...D.consolidations].sort((a,b)=>String(b.month).localeCompare(String(a.month))).map(c=>({_id:c.id,c,R:conData(c)}));
-  return `<div class="panel"><div class="panel-h"><h2>Consolidación</h2><span class="muted">Cierra cada mes: reúne sus pedidos y obtén el estado de cuenta</span><button class="btn primary" data-act="conNew">+ Nuevo mes</button></div>${table([
+  return `<div class="panel"><div class="panel-h"><h2>Consolidación</h2><span class="muted">Cierra cada mes: reúne sus pedidos y obtén el resumen del mes</span><button class="btn primary" data-act="conNew">+ Nuevo mes</button></div>${table([
     {h:"Mes",f:r=>`<b>${esc(monthLabel(r.c.month))}</b>`},{h:"Estado",f:r=>r.c.snap?'<span class="tag g">Cerrado</span>':'<span class="tag w">Abierto</span>'},{h:"Pedidos",num:1,f:r=>r.R.n},{h:"Consumo",num:1,f:r=>money(r.R.cost)},{h:"Vendido",num:1,f:r=>money(r.R.rev)},{h:"Ganancia",num:1,f:r=>gainTxt(r.R.net)}],rows,{click:true,empty:"Aún no hay meses. Pulsa «+ Nuevo mes» para armar el primero."})}</div>`;
 }
 function viewConMonth(con){
@@ -1230,9 +1264,9 @@ function viewConMonth(con){
   ${kpis}
   <div class="panel"><div class="panel-h"><h2>Pedidos del mes</h2></div>${ord}</div>
   <div class="panel"><div class="panel-h"><h2>Por lote</h2><span class="muted">El costo de cada lote se reparte entre sus unidades vendidas este mes</span></div>${lotsTbl}</div>
-  <div class="panel"><div class="panel-h"><h2>Estado de cuenta · ${esc(L)}</h2><div class="actions" style="margin:0"><button class="btn" data-act="conCopy" title="Copia el estado de cuenta como imagen para pegarlo en WhatsApp, correo, etc.">Copiar imagen</button><button class="btn primary" data-act="conPdf" title="Informe detallado con todos los pedidos y lotes, para guardar como PDF">Descargar PDF</button></div></div><div class="ledger">${rw(`Vendido (${R.n} pedidos)`,money(R.rev))}${cobro}${rw("Consumo de producción",money(R.cost))}${rw("Filamento",money(R.mat),"sub")}${rw("Insumos de lotes",money(R.sup),"sub")}${rw("Luz y otros costos",money(R.oth),"sub")}${rw("Insumos de pedidos",money(R.orderSup),"sub")}${R.gift.u?rw(`🎁 Obsequios entregados (${nf(R.gift.u)} u., ya incluidos en el consumo)`,money(R.gift.cost),"sub"):""}${R.tests.n?rw("Resultado de ventas",gainTxt(R.gain))+rw(`Lotes de prueba del mes (${R.tests.n})`,money(-R.tests.cost),"sub"):""}${rw("Resultado del mes",gainTxt(R.net),"res")}${rw("Margen sobre lo vendido",`<span class="pv">${conMargin(R)}</span>`,"sub")}</div></div>`;
+  <div class="panel"><div class="panel-h"><h2>Resumen del mes · ${esc(L)}</h2><div class="actions" style="margin:0"><button class="btn" data-act="conCopy" title="Copia el resumen del mes como imagen para pegarlo en WhatsApp, correo, etc.">Copiar imagen</button><button class="btn primary" data-act="conPdf" title="Informe detallado con todos los pedidos y lotes, para guardar como PDF">Descargar PDF</button></div></div><div class="ledger">${rw(`Vendido (${R.n} pedidos)`,money(R.rev))}${cobro}${rw("Consumo de producción",money(R.cost))}${rw("Filamento",money(R.mat),"sub")}${rw("Insumos de lotes",money(R.sup),"sub")}${rw("Luz y otros costos",money(R.oth),"sub")}${rw("Insumos de pedidos",money(R.orderSup),"sub")}${R.gift.u?rw(`🎁 Obsequios entregados (${nf(R.gift.u)} u., ya incluidos en el consumo)`,money(R.gift.cost),"sub"):""}${R.tests.n?rw("Resultado de ventas",gainTxt(R.gain))+rw(`Lotes de prueba del mes (${R.tests.n})`,money(-R.tests.cost),"sub"):""}${rw("Resultado del mes",gainTxt(R.net),"res")}${rw("Margen sobre lo vendido",`<span class="pv">${conMargin(R)}</span>`,"sub")}</div></div>`;
 }
-/* imagen del estado de cuenta (siempre con los datos reales, aunque estén ocultos en pantalla) */
+/* imagen del resumen del mes (siempre con los datos reales, aunque estén ocultos en pantalla) */
 function conImage(con,R){
   const F='"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif',K=2,pad=28,ph=12,fnt=(w,z)=>`${w} ${z}px ${F}`;
   const cv=document.createElement("canvas"),g=cv.getContext("2d"),{lines,total}=conLines(R);
@@ -1248,7 +1282,7 @@ function conImage(con,R){
   cv.width=Math.round(W*K);cv.height=Math.round(H*K);g.scale(K,K);
   const rr=(x,y,w,h,r)=>{g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h)};
   g.fillStyle="#FFFFFF";g.fillRect(0,0,W,H);g.textBaseline="alphabetic";
-  g.fillStyle="#191512";g.font=fnt(700,21);g.fillText("Estado de cuenta · "+monthLabel(con.month),pad,pad+20);
+  g.fillStyle="#191512";g.font=fnt(700,21);g.fillText("Resumen del mes · "+monthLabel(con.month),pad,pad+20);
   g.fillStyle="#625C52";g.font=fnt(400,13);g.fillText(`${R.n} pedido${R.n!==1?"s":""} · ${new Date().toLocaleDateString("es",{day:"numeric",month:"long",year:"numeric"})}${con.closed?" · mes cerrado el "+conDate(con.closed):""}`,pad,pad+42);
   g.font=fnt(800,13);try{g.letterSpacing="3px"}catch(e){}g.textAlign="right";g.fillStyle="#191512";g.fillText("ENIGMA STUDIO",W-pad,pad+20);g.textAlign="left";try{g.letterSpacing="0px"}catch(e){}
   g.fillStyle="#EEEBE0";rr(x0,top,TW,hh,6);g.fill();g.fillStyle="#625C52";g.font=fb;
@@ -1261,7 +1295,7 @@ function conImage(con,R){
   let y=top+hh;
   for(const l of lines){rowAt(l,y,false);y+=rowH;g.fillStyle="#E5E1D5";g.fillRect(x0,y-1,TW,1)}
   g.fillStyle="#191512";g.fillRect(x0,y,TW,2);rowAt({name:"Total",...total},y+2,true);y+=rowH;
-  /* estado de cuenta */
+  /* resumen financiero */
   const lx=x0+TW-ledW,rx=x0+TW-ph;let yy=yLed;
   for(const [t,v,sub] of led){g.font=sub?fnt(400,13.5):fnt(600,14.5);g.fillStyle=sub?"#625C52":"#191512";g.fillText(t,lx+(sub?16:0),yy);g.textAlign="right";g.fillText(v,rx,yy);g.textAlign="left";yy+=lh;g.fillStyle="#E5E1D5";g.fillRect(lx,yy-lh+9,ledW,1)}
   g.fillStyle="#191512";g.fillRect(lx,yy-6,ledW,2);yy+=26;
@@ -1272,8 +1306,8 @@ function conImage(con,R){
 }
 ACT.conCopy=async()=>{const con=by("consolidations",S.con);if(!con)return;
   const blob=await new Promise(r=>conImage(con,conData(con)).toBlob(r,"image/png"));
-  try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);toast("Estado de cuenta copiado: pégalo en WhatsApp, correo, etc.")}
-  catch(e){console.error(e);download(blob,"estado_de_cuenta_"+con.month+".png");toast("No pude copiar al portapapeles; se descargó la imagen.",4500)}};
+  try{await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);toast("Resumen del mes copiado: pégalo en WhatsApp, correo, etc.")}
+  catch(e){console.error(e);download(blob,"resumen_del_mes_"+con.month+".png");toast("No pude copiar al portapapeles; se descargó la imagen.",4500)}};
 /* informe detallado: abre una hoja limpia lista para imprimir o «Guardar como PDF» (siempre con los datos reales) */
 function conPdfHtml(con,R){
   const L=monthLabel(con.month),{lines,total}=conLines(R),closed=!!con.snap,warn=[];
@@ -1289,15 +1323,15 @@ function conPdfHtml(con,R){
   const cobro=closed?r("Cobrado al cierre",money(R.paidClose),"s")+r("Cobrado hasta hoy",money(R.paid),"s")+r("Por cobrar hoy",money(R.rev-R.paid),"s"):r("Cobrado",money(R.paid),"s")+r("Por cobrar",money(R.rev-R.paid),"s");
   const k=(b,s,c="")=>`<div class="k"><span>${s}</span><b class="${c}">${b}</b></div>`;
   const css='@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:11px/1.4 "Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:#191512}h1{font-size:20px;margin:0}h2{font-size:12px;margin:20px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:#625C52}.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #191512;padding-bottom:8px}.brand{font-weight:800;letter-spacing:.3em;font-size:12px}.sub,.mu{color:#625C52}.kpis{display:flex;gap:10px;margin-top:12px}.k{flex:1;border:1px solid #E5E1D5;border-radius:6px;padding:8px 10px}.k span{display:block;color:#625C52;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em}.k b{font-size:17px}table{width:100%;border-collapse:collapse}th{background:#EEEBE0;text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;color:#625C52}td{padding:5px 8px;border-bottom:1px solid #E5E1D5}th.n,td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}thead{display:table-header-group}tr{break-inside:avoid}tr.tot td{border-top:2px solid #191512;font-weight:700;background:#F6F4EC}tr.dim td{color:#8E887C}.pos{color:#0E8A4B}.neg{color:#C0322B}.warn{margin-top:10px;padding:6px 10px;border:1px solid #BF7400;background:#FBF0DC;border-radius:6px}.led{max-width:430px;margin:4px 0 0 auto;break-inside:avoid}.r{display:flex;justify-content:space-between;gap:16px;padding:4px 0;border-bottom:1px dashed #D9D4C6;font-variant-numeric:tabular-nums}.r.s{padding-left:14px;color:#625C52;font-size:10.5px}.r.res{margin-top:6px;padding-top:8px;border-top:2px solid #191512;border-bottom:0;font-size:17px;font-weight:700}.ft{margin-top:18px;color:#8E887C;font-size:9.5px}';
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estado de cuenta ${esc(L)} · ENIGMA</title><style>${css}</style></head><body>
-<div class="hd"><div><h1>Estado de cuenta · ${esc(L)}</h1><div class="sub">${R.n} pedido(s)${con.notes?" · "+esc(con.notes):""}${closed?" · mes cerrado el "+esc(conDate(con.closed)):" · mes abierto (cálculo en vivo)"}</div></div><div class="brand">ENIGMA STUDIO</div></div>
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Resumen del mes ${esc(L)} · ENIGMA</title><style>${css}</style></head><body>
+<div class="hd"><div><h1>Resumen del mes · ${esc(L)}</h1><div class="sub">${R.n} pedido(s)${con.notes?" · "+esc(con.notes):""}${closed?" · mes cerrado el "+esc(conDate(con.closed)):" · mes abierto (cálculo en vivo)"}</div></div><div class="brand">ENIGMA STUDIO</div></div>
 <div class="kpis">${k(R.n,"Pedidos")}${k(money(R.rev),"Vendido")}${k(money(R.cost),"Consumo")}${k(money(R.net),"Resultado",R.net>=0?"pos":"neg")}${k(conMargin(R),"Margen")}</div>
 ${warn.length?`<div class="warn">${warn.map(esc).join("<br>")}</div>`:""}
 <h2>Pedidos del mes</h2>
 <table><thead><tr><th>Pedido</th><th>Cliente</th><th>Fecha</th><th>Producción</th><th>Entrega</th><th>Pago</th><th class="n">Vendido</th><th class="n">Consumo</th><th class="n">Ganancia</th></tr></thead><tbody>${ordRows||'<tr><td colspan="9" class="mu">Sin pedidos.</td></tr>'}<tr class="tot"><td colspan="6">Total</td><td class="n">${money(R.rev)}</td><td class="n">${money(R.cost)}</td><td class="n">${gc(R.gain)}</td></tr></tbody></table>
 <h2>Por lote</h2>
 <table><thead><tr><th>Lote</th>${CON_HEADS.map(h=>`<th class="n">${h}</th>`).join("")}</tr></thead><tbody>${lotRows||'<tr><td colspan="8" class="mu">Sin lotes en este mes.</td></tr>'}<tr class="tot"><td>Total</td>${CON_KEYS.map((kk,i)=>cell(total,kk,i)).join("")}</tr></tbody></table>
-<h2>Estado de cuenta</h2>
+<h2>Resumen financiero</h2>
 <div class="led">${r(`Vendido (${R.n} pedidos)`,money(R.rev))}${cobro}${r("Consumo de producción",money(R.cost))}${r("Filamento",money(R.mat),"s")}${r("Insumos de lotes",money(R.sup),"s")}${r("Luz y otros costos",money(R.oth),"s")}${r("Insumos de pedidos",money(R.orderSup),"s")}${R.gift.u?r(`🎁 Obsequios entregados (${nf(R.gift.u)} u., ya incluidos en el consumo)`,money(R.gift.cost),"s"):""}${R.tests.n?r("Resultado de ventas",gc(R.gain))+r(`Lotes de prueba del mes (${R.tests.n})`,money(-R.tests.cost),"s"):""}${r("Resultado del mes",gc(R.net),"res")}${r("Margen sobre lo vendido",conMargin(R),"s")}</div>
 <div class="ft">Generado el ${esc(conDate(todayISO()))} · ENIGMA Studio</div>
 <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),350))<\/script></body></html>`;
@@ -1427,36 +1461,39 @@ document.addEventListener("click",e=>{
 });
 VIEWS.diseno_after=()=>{if(S.fd){SPEC_HOOK={get:()=>S.fd.arts,input:()=>fichaPrev(),struct:()=>renderAll()};fichaPrev()}};
 
-/* ================= PRODUCTO ENIGMA (de index): el producto que más ventas deja ================= */
-function prodStats(){const m={};
-  for(const o of D.orders){if(o.cancelled)continue;
-    for(const d of D.orderDetails.filter(d=>d.orderId===o.id)){const a=m[d.productId]??={p:prodName(d.productId),v:0,paid:0,u:0,orders:new Set()},x=unitPrice(d)*nz(d.qty);
-      a.v+=x;if(o.paid)a.paid+=x;a.u+=nz(d.qty);a.orders.add(o.id)}}
-  const k=S.rank==="paid"?"paid":"v";
-  return Object.values(m).map(a=>({...a,n:a.orders.size,m:a[k]})).sort((a,b)=>b.m-a.m||b.u-a.u||a.p.localeCompare(b.p,"es"))}
+/* ================= PRODUCTO ENIGMA: por ganancia, ventas o cobrado (sigue al mes elegido en Inicio) ================= */
+const lcCache=()=>{const c={};return l=>c[l.id]??=lotCalc(l)};
+function ordDetCost(d,lcOf){let c=0;for(const a of D.allocations.filter(a=>a.orderDetailId===d.id)){const ld=by("lotDetails",a.lotDetailId),lot=ld&&by("lots",ld.lotId);if(!lot)continue;const x=lcOf(lot).dd.find(y=>y.d.id===ld.id);if(x)c+=x.unit*nz(a.qty)}return c+orderSupCost(d)}
+/* por producto: v = registrado, paid = cobrado, g = ganancia (solo pedidos con producción completa, salvo gainAll) */
+function prodAgg(ids,gainAll,withGain=true){
+  const lcOf=lcCache(),m={};
+  for(const id of ids){const o=by("orders",id);if(!o||o.cancelled)continue;let done=null;
+    for(const d of D.orderDetails.filter(d=>d.orderId===o.id)){
+      const a=m[d.productId]??={id:d.productId,p:prodName(d.productId),v:0,paid:0,g:0,u:0,orders:new Set()},x=unitPrice(d)*nz(d.qty);
+      a.v+=x;if(o.paid)a.paid+=x;a.u+=nz(d.qty);a.orders.add(o.id);
+      if(withGain){if(!gainAll&&done===null)done=ordProd(orderCalc(o)).done;if(gainAll||done)a.g+=x-ordDetCost(d,lcOf)}}}
+  return Object.values(m).map(a=>({...a,n:a.orders.size}));
+}
+function prodStats(){
+  const sel=mesSel(),k=S.rank==="paid"?"paid":S.rank==="g"?"g":"v";let list;
+  if(sel.kind==="closed"){
+    const con=sel.con,live=Object.fromEntries(prodAgg(con.orderIds||[],true,false).map(a=>[a.id,a])),sp=con.snap.prods;
+    list=sp?sp.map(x=>({id:x.id,p:x.p,u:x.u,n:x.n,v:x.v,g:x.g,paid:live[x.id]?.paid||0})):prodAgg(con.orderIds||[],true,k==="g");
+  }else{const cm=closedMap(),ids=D.orders.filter(o=>!o.cancelled&&!(sel.kind==="cur"&&cm.has(o.id))).map(o=>o.id);list=prodAgg(ids,false,k==="g")}
+  return list.map(a=>({...a,m:a[k]})).sort((a,b)=>b.m-a.m||b.u-a.u||a.p.localeCompare(b.p,"es"));
+}
 const starOf=()=>{const a=prodStats()[0];return a&&a.m>0?a:null};
-const PAL=["var(--c1)","var(--c2)","var(--c3)","var(--c4)","var(--c5)","var(--c6)"];
 const crown=c=>`<svg class="crown ${c||""}" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-crown"/></svg>`;
-function donut(list,tot,fx){
-  const R=76,C=2*Math.PI*R;let off=0;
-  const segs=list.map((a,i)=>{const f=a.m/tot,len=Math.max(0,f*C-(list.length>1?2.5:0));
-    const s=`<circle class="seg ${fx?"draw":""}" cx="100" cy="100" r="${R}" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" style="stroke:${PAL[i]};animation-delay:${(i*.12).toFixed(2)}s"><title>${esc(a.p)}: ${money(a.m)}</title></circle>`;
-    off+=f*C;return s}).join("");
-  return `<svg class="donut" viewBox="0 0 200 200" role="img" aria-label="Ventas por producto"><circle cx="100" cy="100" r="${R}" fill="none" stroke="var(--soft)" stroke-width="26"/><g transform="rotate(-90 100 100)">${segs}</g><text class="dn-v" x="100" y="103">$${nf(tot,0)}</text><text class="dn-l" x="100" y="122">${S.rank==="paid"?"COBRADO":"VENTAS"}</text></svg>`}
-const PROD_ST=[["Pendiente","var(--P)"],["Listo","var(--E)"]];
 function sideHtml(){
-  const fx=!!S.fxNow,pop=!!S.pop,paid=S.rank==="paid";
+  const pop=!!S.pop,k=S.rank==="paid"?"paid":S.rank==="g"?"g":"v";
   const L=prodStats().filter(a=>a.m>0),tot=L.reduce((s,a)=>s+a.m,0),st=L[0];
-  const top=L.slice(0,5),rv=L.slice(5).reduce((s,a)=>s+a.m,0),dl=top.concat(rv>0?[{p:"Otros",m:rv}]:[]);
-  const tg=`<div class="seg2" role="group" aria-label="Criterio del producto Enigma"><button type="button" data-rank="v" aria-pressed="${!paid}">Ventas</button><button type="button" data-rank="paid" aria-pressed="${paid}">Cobrado</button></div>`;
-  const starH=st?`<div class="panel star"><div class="star-top">${crown(pop?"draw":"")}<div><div class="star-k">PRODUCTO ENIGMA</div><h3 class="star-n">${esc(st.p)}</h3></div></div>
+  const tg=`<div class="seg2" role="group" aria-label="Criterio del producto Enigma">${[["g","Ganancia"],["v","Ventas"],["paid","Cobrado"]].map(([x,t])=>`<button type="button" data-rank="${x}" aria-pressed="${k===x}">${t}</button>`).join("")}</div>`;
+  const sel=mesSel(),per=sel.kind==="closed"?monthLabel(sel.con.month):sel.kind==="all"?"todo el tiempo":"mes en curso";
+  return st?`<div class="panel star"><div class="star-top">${crown(pop?"draw":"")}<div><div class="star-k">PRODUCTO ENIGMA · ${esc(per).toUpperCase()}</div><h3 class="star-n">${esc(st.p)}</h3></div></div>
     <div class="star-v">${money(st.m)}</div><div class="star-s">${st.u} unidad${st.u!==1?"es":""} · ${st.n} pedido${st.n!==1?"s":""} · ${Math.round(st.m/tot*100)}% del total</div>
     <div class="rk">${L.slice(0,4).map((a,i)=>`<div class="rk-row"><span class="n">${i+1}</span><span>${esc(a.p)}</span><b>${money(a.m)}</b><div class="rkb"><i class="${pop?"draw":""}" style="width:${(a.m/st.m*100).toFixed(1)}%"></i></div></div>`).join("")}</div>${tg}</div>`
-   :`<div class="panel star"><div class="star-top">${crown()}<div><div class="star-k">PRODUCTO ENIGMA</div><h3 class="star-n">Aún sin ganador</h3></div></div><div class="star-s" style="margin-top:12px">${paid?"Todavía no hay pedidos pagados.":"Ponle precio a tus productos en Ventas → Productos y aquí aparecerá el que más ventas deje."}</div>${tg}</div>`;
-  const dnH=`<div class="panel"><div class="panel-h"><h2>${paid?"Cobrado":"Ventas"} por producto</h2></div>${tot>0?donut(dl,tot,fx)+`<div class="lg">${dl.map((a,i)=>`<div><i style="background:${PAL[i]}"></i><span>${esc(a.p)}</span><b>${Math.round(a.m/tot*100)}%</b><span class="muted">${money(a.m)}</span></div>`).join("")}</div>`:'<p class="muted">Cuando tus productos tengan precio verás aquí cómo se reparten las ventas.</p>'}</div>`;
-  const OS=D.orders.filter(o=>!o.cancelled),n=PROD_ST.map(([k])=>OS.filter(o=>prodKey(orderCalc(o))===k).length),T=OS.length||1;
-  const prH=`<div class="panel"><div class="panel-h"><h2>Producción</h2><span class="muted">${OS.length} pedidos</span></div><div class="sbar">${n.map((c,i)=>c?`<i class="${fx?"draw":""}" style="flex:${c};background:${PROD_ST[i][1]}" title="${PROD_ST[i][0]}: ${c}"></i>`:"").join("")}</div><div class="lg">${PROD_ST.map(([k,c],i)=>n[i]?`<div><i style="background:${c}"></i><span>${k}</span><b>${n[i]}</b><span class="muted">${Math.round(n[i]/T*100)}%</span></div>`:"").join("")}</div></div>`;
-  return starH+dnH+prH}
+   :`<div class="panel star"><div class="star-top">${crown()}<div><div class="star-k">PRODUCTO ENIGMA · ${esc(per).toUpperCase()}</div><h3 class="star-n">Aún sin ganador</h3></div></div><div class="star-s" style="margin-top:12px">${k==="paid"?"Todavía no hay pedidos pagados.":k==="g"?"Aún no hay pedidos con producción completa en este periodo.":"Ponle precio a tus productos en Ventas → Productos y aquí aparecerá el que más ventas deje."}</div>${tg}</div>`;
+}
 document.addEventListener("click",e=>{const r=e.target.closest("[data-rank]");if(r&&r.closest("#view")){S.rank=r.dataset.rank;S.starName=undefined;S.fx=true;renderAll()}});
 
 /* ================= PRODUCCIÓN: pruebas y fallas ================= */
