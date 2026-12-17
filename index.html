@@ -338,6 +338,7 @@ const prodName=id=>by("products",id)?.name||"—";
 const modelName=id=>by("models",id)?.name||"";
 const cliName=id=>by("clients",id)?.name||"—";
 const matFull=m=>{if(!m)return "";return [m.brand,m.line||m.kind,m.finish,(m.color||"")+(m.colorCode?` (${m.colorCode})`:"")].filter(Boolean).join(" · ")};
+const matShort=id=>{const m=by("materials",id);return m?`${m.code} · ${m.color||matFull(m)}`:"—"};
 const matLabel=id=>{const m=by("materials",id);return m?`${m.code} · ${matFull(m)}`:"—"};
 const supLabel=id=>{const s=by("supplies",id);return s?`${s.code} · ${s.name}`:"—"};
 const eqName=id=>by("equipment",id)?.name||"—";
@@ -680,21 +681,15 @@ VIEWS.dash=()=>{
   const lists=`<div class="grid g3"><div class="panel" id="p-ready"><div class="panel-h"><h2>Listos para entregar</h2></div><div class="pending-list">${ready.length?ready.slice(0,8).map(c=>oi(c,`<button class="btn small" data-act="deliver" data-id="${c.o.id}">Entregar</button>`,mt(c.o))).join(""):em("Nada por entregar.")}</div></div>
   <div class="panel" id="p-nolot"><div class="panel-h"><h2>Sin producción asignada</h2></div><div class="pending-list">${nolote.length?nolote.slice(0,8).map(c=>oi(c,`<button class="btn small" data-act="orderToLot" data-id="${c.o.id}">Crear lote</button>`,mt(c.o))).join(""):em("Todo tiene lote.")}</div></div>
   <div class="panel" id="p-debe"><div class="panel-h"><h2>Por cobrar</h2><span class="muted">${money(debeT)}</span></div><div class="pending-list">${debe.length?debe.slice(0,8).map(c=>oi(c,`<div style="text-align:right"><b>${money(c.total)}</b><br><button class="btn small ghost" data-act="goOrder" data-id="${c.o.id}">Abrir</button></div>`,mt(c.o,true))).join(""):em("Nadie te debe.")}${debe.length>8?`<p class="muted" style="margin:8px 0 0">y ${debe.length-8} más…</p>`:""}</div></div></div>`;
-  /* 4) producción en curso: lotes activos + horas pendientes */
-  const act=L.filter(l=>["Pendiente","En proceso"].includes(l.lot.status)).sort((a,b)=>(a.lot.date||"").localeCompare(b.lot.date||"")||a.lot.id-b.lot.id),actMin=act.reduce((a,l)=>a+nz(l.min),0);
-  let nlU=0,nlMin=0;for(const c of nolote)c.ds.forEach((d,i)=>{const free=Math.max(0,c.P[i].qty-c.P[i].assigned);if(!free)return;nlU+=free;nlMin+=free*specCalc(fichaFor(d.productId,d.modelId)?.arts||[],1).min});
-  const totMin=actMin+nlMin;
-  const prodP=`<div class="panel"><div class="panel-h"><h2>Producción en curso</h2><span class="muted">${totMin>0?"≈ "+hm(totMin)+" por imprimir":"Sin carga pendiente"}</span></div><div class="muted" style="margin:0 0 8px;font-size:13px">Lotes activos ${hm(actMin)} · pedidos sin lote ${nlU?`${nf(nlU)} u. ≈ ${hm(nlMin)} (según la ficha técnica)`:"ninguno"}</div>${act.length?`<div class="pending-list">${act.slice(0,6).map(l=>`<div class="item"><div><b class="cod">${esc(l.lot.code)}</b> ${l.lot.description?esc(l.lot.description)+" ":""}<span class="tag">${esc(l.lot.status)}</span>${l.lot.destino&&l.lot.destino!=="VENTA"?` <span class="tag">${esc(l.lot.destino)}</span>`:""}<div class="muted">${nf(D.lotDetails.filter(d=>d.lotId===l.lot.id).reduce((a,d)=>a+nz(d.qty),0))} piezas · ≈ ${hm(l.min)}</div></div><button class="btn small ghost" data-act="goLot" data-id="${l.lot.id}">Abrir</button></div>`).join("")}${act.length>6?`<p class="muted" style="margin:8px 0 0">y ${act.length-6} más…</p>`:""}</div>`:em("No hay lotes pendientes ni en proceso.")}</div>`;
   /* 5) filamento: solo las bobinas bajas (con «Ver todas») */
   const lowIds=new Set(low.filter(x=>x.type==="Material").map(x=>x.id)),mats=S.allSpools?D.materials:D.materials.filter(m=>lowIds.has(m.id));
   let inv="";for(const m of mats){const t=matStat(m,M),col=swatch(m.color);
     inv+=`<button type="button" class="spool-card" data-act="spoolOpen" data-id="${m.id}" title="${esc(matFull(m))}">${spoolSvg(col,t.left,t.pct)}<b>${esc(m.color||m.code)}</b><span class="cod">${esc(m.code)}</span><small class="${t.pct<20?"low":""}">${nf(t.pct,0)} % · ${nf(Math.max(0,t.left),0)} g</small></button>`}
   const filP=`<div class="panel"><div class="panel-h"><h2>Filamento</h2><span class="muted">${S.allSpools?"Todas las bobinas":lowIds.size?`${lowIds.size} bobina${lowIds.size!==1?"s":""} baja${lowIds.size!==1?"s":""}`:"Todo al día"}</span><div class="spool-nav">${mats.length>1?'<button type="button" class="btn small ghost" data-act="spoolScroll" data-d="-1" aria-label="Anterior">‹</button><button type="button" class="btn small ghost" data-act="spoolScroll" data-d="1" aria-label="Siguiente">›</button>':""}<button type="button" class="btn small ghost" data-act="spoolAll">${S.allSpools?"Solo las bajas":"Ver todas"}</button></div></div>${inv?`<div class="spools" id="spools">${inv}</div>`:em("Ninguna bobina está baja.")}</div>`;
-  return `<div class="dash-wrap"><div class="dash-main">${today}${bar}${kpis}${lists}${prodP}${filP}</div><aside class="dash-side grid">${sideHtml()}</aside></div>`;
+  return `<div class="dash-wrap"><div class="dash-main">${today}${bar}${kpis}${lists}${filP}</div><aside class="dash-side grid">${sideHtml()}</aside></div>`;
 };
 ACT.goPanel=el=>{const p=document.getElementById(el.dataset.t);if(p)p.scrollIntoView({behavior:"smooth",block:"start"})};
 ACT.goOrder=el=>{closeModal();setTab("ventas","pedidos");openOrder(+el.dataset.id)};
-ACT.goLot=el=>{setTab("prod","lotes");openLot(+el.dataset.id)};
 ACT.spoolAll=()=>{S.allSpools=!S.allSpools;renderAll()};
 ACT.urgOpen=()=>{
   const list=D.orders.filter(o=>o.urgent&&!o.cancelled&&deriveStatus(o)!=="Entregado").map(o=>({o,c:orderCalc(o)}));
@@ -761,6 +756,7 @@ ACT.lowToAb=()=>{const L=lowItems().filter(x=>nz(S.lowQ[x.key])>0);if(!L.length)
   for(const x of L){if(ab.lines.some(l=>l.kind===x.type&&String(l.id)===String(x.id)))continue;const l=blankAbLine(x.type);l.id=String(x.id);l.qty=nz(S.lowQ[x.key]);l.price=x.price?+x.price.toFixed(2):"";ab.lines.push(l)}
   if(!ab.lines.length)ab.lines.push(blankAbLine("Material"));
   closeModal();S.tab="inv";S.sub.inv="abast";S.fx=true;renderAll();window.scrollTo(0,0);toast("Compra preparada: revísala y pulsa Registrar cuando la hagas")};
+ACT.payToggle=el=>{const o=by("orders",+el.dataset.id);if(!o)return;o.paid=!o.paid;put("orders",o);toast(o.paid?"Marcado como pagado":"Vuelve a «Sin pagar»");renderAll()};
 ACT.deliver=el=>{const o=by("orders",+el.dataset.id);for(const d of D.orderDetails.filter(d=>d.orderId===o.id)){const p=odProgress(d);if(p.available>0){d.delivered=nz(d.delivered)+p.available;put("orderDetails",d)}}refreshOrderStatus();toast("Entrega registrada");renderAll()};
 ACT.orderToLot=el=>newLotFromOrder(+el.dataset.id);
 
@@ -770,8 +766,9 @@ function viewClients(){
   const OC=D.orders.map(o=>orderCalc(o));
   const rows=[...D.clients].sort((a,b)=>a.name.localeCompare(b.name,"es")).map(c=>{const os=OC.filter(x=>x.o.clientId===c.id),unp=os.filter(x=>!x.o.paid&&!x.o.cancelled);
     return{_id:c.id,c,n:os.length,por:os.filter(x=>!["Entregado","Cancelado - SP","Cancelado - P"].includes(x.o.status)).length,tot:os.reduce((a,x)=>a+x.total,0),unp:unp.reduce((a,x)=>a+x.total,0),nunp:unp.length,gain:os.filter(x=>x.costed&&x.hasLot).reduce((a,x)=>a+x.gain,0)}});
-  return `<div class="panel"><div class="panel-h"><h2>Clientes</h2><span class="muted">Toca un cliente para ver sus pedidos y unificarlos</span><button class="btn primary" data-act="newClient">+ Cliente</button></div>${table([
-    {h:"Cliente",f:r=>`<b>${esc(r.c.name)}</b>`},{h:"Contacto",f:r=>esc([r.c.contact,r.c.phone,r.c.email].filter(Boolean).join(" · "))},{h:"Pedidos",num:1,f:"n"},{h:"Por entregar",num:1,f:"por"},{h:"Comprado",num:1,f:r=>money(r.tot)},{h:"Sin pagar",num:1,f:r=>r.unp?money(r.unp)+` (${r.nunp})`:'<span class="tag g">al día</span>'},{h:"Ganancia",num:1,f:r=>`<span class="${r.gain>=0?"pos":"neg"}">${money(r.gain)}</span>`}],rows,{click:true,empty:"Aún no hay clientes. Se crean aquí o al registrar un pedido."})}</div>`;
+  const qc=norm(S.cq||"");const vis=qc?rows.filter(r=>norm([r.c.name,r.c.contact,r.c.phone,r.c.email].filter(Boolean).join(" ")).includes(qc)):rows;
+  return `<div class="panel"><div class="panel-h"><h2>Clientes</h2><span class="muted">Toca un cliente para ver sus pedidos y unificarlos</span><button class="btn primary" data-act="newClient">+ Cliente</button></div><input class="in" id="cq" type="search" placeholder="Buscar cliente por nombre, contacto o teléfono…" value="${esc(S.cq||"")}" style="max-width:380px;margin-bottom:14px">${table([
+    {h:"Cliente",f:r=>`<b>${esc(r.c.name)}</b>`},{h:"Contacto",f:r=>esc([r.c.contact,r.c.phone,r.c.email].filter(Boolean).join(" · "))},{h:"Pedidos",num:1,f:"n"},{h:"Por entregar",num:1,f:"por"},{h:"Comprado",num:1,f:r=>money(r.tot)},{h:"Sin pagar",num:1,f:r=>r.unp?money(r.unp)+` (${r.nunp})`:'<span class="tag g">al día</span>'},{h:"Ganancia",num:1,f:r=>`<span class="${r.gain>=0?"pos":"neg"}">${money(r.gain)}</span>`}],vis,{click:true,empty:qc?"Ningún cliente coincide con la búsqueda.":"Aún no hay clientes. Se crean aquí o al registrar un pedido."})}</div>`;
 }
 const clientFields=[{k:"name",label:"Nombre del cliente",req:1,full:1},{k:"contact",label:"Persona de contacto"},{k:"phone",label:"Teléfono"},{k:"email",label:"Correo",type:"email"},{k:"notes",label:"Observaciones",type:"textarea",full:1}];
 function editClient(id){const c=id?by("clients",id):null;formModal({title:c?"Editar cliente":"Nuevo cliente",fields:clientFields,values:c||{},save:o=>{if(D.clients.some(x=>norm(x.name)===norm(o.name)&&x.id!==id))return "Ya existe un cliente con ese nombre.";put("clients",{...(c||{}),...o});renderAll()},del:c&&(()=>{if(D.orders.some(x=>x.clientId===id))return alert("Este cliente tiene pedidos; no se puede eliminar.");closeModal();del("clients",id);renderAll()})})}
@@ -918,11 +915,12 @@ function viewOrders(){
    <div class="fsel-wrap">${fsel("oprod","Producción",[["","Todos",byProd.length],["Pendiente","Pendiente",byProd.filter(c=>prodKey(c)==="Pendiente").length],["Listo","Listo",byProd.filter(c=>prodKey(c)==="Listo").length]],S.oprod)}${fsel("ofilter","Venta",[["","Todos",bySt.length],["Sin entregar","Sin entregar",bySt.filter(c=>saleKey(c)==="Sin entregar").length],["Entregado","Entregado",bySt.filter(c=>saleKey(c)==="Entregado").length],["Cancelado","Cancelado",bySt.filter(c=>saleKey(c)==="Cancelado").length]],S.ofilter)}${fsel("opay","Pago",[["","Todos",byPay.length],["unpaid","Sin pagar",byPay.filter(c=>!c.o.paid).length],["paid","Pagado",byPay.filter(c=>c.o.paid).length]],S.opay)}</div>
    <input class="in" id="oq" type="search" placeholder="Buscar cliente, código, producto…" value="${esc(S.oq)}" style="max-width:380px;margin-bottom:14px">
    ${table([{h:"Código",f:r=>`<span class="cod">${ordMark(r.c.o)}${esc(r.c.o.code)}</span>`},{h:"Cliente",f:r=>`<b>${esc(cliName(r.c.o.clientId))}</b>`},{h:"Detalle",f:r=>r.c.ds.map(d=>`${nz(d.qty)} × ${esc(odName(d))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>`).join("<br>")},
-     {h:"Avance",f:r=>`<div class="flow"><span class="st">hechas ${r.c.made}/${r.c.qty}</span><span class="st">entregadas ${r.c.delivered}/${r.c.qty}</span></div>`},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)+(r.c.o.status==="Entregado"?` <button class="btn small" data-act="ordInvoice" data-id="${r.c.o.id}">Factura</button>`:"")},{h:"Pago",f:r=>payTag(r.c.o)},
+     {h:"Avance",f:r=>`<div class="flow"><span class="st">hechas ${r.c.made}/${r.c.qty}</span><span class="st">entregadas ${r.c.delivered}/${r.c.qty}</span></div>`},{h:"Producción",f:r=>prodTag(r.c)},{h:"Venta",f:r=>saleTag(r.c)+(r.c.o.status==="Entregado"?` <button class="btn small" data-act="ordInvoice" data-id="${r.c.o.id}">Factura</button>`:"")},{h:"Pago",f:r=>payTag(r.c.o)+(r.c.o.cancelled?"":r.c.o.paid?` <button class="btn small ghost" data-act="payToggle" data-id="${r.c.o.id}" title="Volver a «Sin pagar»" aria-label="Volver a sin pagar">↩</button>`:` <button class="btn small" data-act="payToggle" data-id="${r.c.o.id}">Marcar pagado</button>`)},
      {h:"Lotes vinculados",f:r=>{const ls=[],pre=r.c.ds.reduce((a,d)=>a+nz(d.preMade),0);r.c.ds.forEach(d=>odLinks(d).lots.forEach(l=>{const x=ls.find(y=>y.id===l.id);x?x.qty+=l.qty:ls.push({...l})}));return ls.map(lotTag).join(" ")+(pre?` <span class="tag w" title="Unidades que ya estaban hechas antes de usar el sistema (sin lote). Se editan dentro del pedido.">${pre} previa(s) sin lote</span>`:"")||'<span class="muted">—</span>'}},
      {h:"Total",num:1,f:r=>r.c.total?money(r.c.total):r.c.ds.length&&r.c.ds.every(d=>d.gift)?'<span class="muted">🎁 obsequio</span>':'<span class="muted">sin precio</span>'},{h:"Ganancia",num:1,f:r=>r.c.hasLot&&r.c.total?`<span class="${r.c.gain>=0?"pos":"neg"}">${money(r.c.gain)}${r.c.costed?"":"*"}</span>`:"—"}],rows,{click:true,empty:"No hay pedidos con este filtro."})}
    <p class="hint" style="margin:10px 0 0"><b>Producción</b>: <b>Pendiente (5/7)</b> = a 5 de 7 productos aún les falta lote asignado (cuentan también las piezas «hechas antes del sistema» sin lote, aunque ya estén entregadas); con <b>0/7</b> pasa a <b>Listo</b> · <b>Venta</b>: Sin entregar / Entregado (o Cancelado - SP: cancelado sin producir, no admite lote · Cancelado - P: cancelado ya producido, admite lote) · <b>Pago</b>: Pagado / Sin pagar. Se calculan solos a partir de lotes y entregas. * Ganancia parcial: faltan unidades por asignar a un lote.</p></div>`;
 }
+document.addEventListener("input",e=>{if(e.target.id==="cq"){S.cq=e.target.value;const p=e.target.selectionStart;renderAll();const i=$("#cq");i.focus();i.setSelectionRange(p,p)}});
 document.addEventListener("input",e=>{if(e.target.id==="oq"){S.oq=e.target.value;const p=e.target.selectionStart;renderAll();const i=$("#oq");i.focus();i.setSelectionRange(p,p)}});
 const fsel=(key,label,opts,cur)=>`<label class="fsel"><span>${label}</span><select class="in" data-fsel="${key}">${opts.map(([k,t,n])=>`<option value="${esc(k)}" ${cur===k?"selected":""}>${t} (${n})</option>`).join("")}</select></label>`;
 document.addEventListener("change",e=>{const k=e.target.dataset?.fsel;if(!k)return;S[k]=e.target.value;renderAll()});
@@ -936,7 +934,7 @@ function ordImage(list){
   const cv=document.createElement("canvas"),g=cv.getContext("2d");
   const mw=(t,f)=>{g.font=f;return g.measureText(t).width};
   const wrap=(t,f,w)=>{g.font=f;const out=[];let cur="";for(const word of String(t).split(/\s+/)){const nx=cur?cur+" "+word:word;if(g.measureText(nx).width>w&&cur){out.push(cur);cur=word}else cur=nx}if(cur)out.push(cur);return out.length?out:[""]};
-  const R=list.map(c=>({date:shortDate(c.o.date),code:c.o.code,cli:cliName(c.o.clientId),prod:prodKey(c),st:c.o.status,paid:!!c.o.paid,canc:!!c.o.cancelled,total:c.total,
+  const R=list.map(c=>({date:shortDate(c.o.date),code:(c.o.urgent?"‼️ ":"")+c.o.code,urg:!!c.o.urgent,cli:cliName(c.o.clientId),prod:prodKey(c),st:c.o.status,paid:!!c.o.paid,canc:!!c.o.cancelled,total:c.total,
     det:c.ds.map(d=>({main:`${nz(d.qty)} × ${odName(d)} (${finalCode(d.productId,d.modelId)})`,sub:[d.color,d.desc].filter(Boolean).join(" · ")}))}));
   const fb=fnt(700,13),fn=fnt(400,14),fs=fnt(400,12.5),fp=fnt(600,12);
   const wDate=Math.max(mw("Fecha",fb),...R.map(r=>mw(r.date,fn)))+2*ph,wCode=Math.max(mw("Pedido",fb),...R.map(r=>mw(r.code,fnt(600,13))))+2*ph;
@@ -962,8 +960,9 @@ function ordImage(list){
   let y=top+hh;
   const pill=(t,px,py,key)=>{const[c,bg]=ORD_PILL[key]||["#625C52","#EEEBE0"],w=mw(t,fp)+18;g.fillStyle=bg;rr(px,py-14,w,22,11);g.fill();g.fillStyle=c;g.font=fp;g.fillText(t,px+9,py+2)};
   for(const r of R){
+    if(r.urg){g.fillStyle="#FDECEA";g.fillRect(x0,y,TW,r.h);g.fillStyle="#C0322B";g.fillRect(x0,y,4,r.h)}
     g.fillStyle=r.canc?"#8E887C":"#191512";g.font=fn;g.fillText(r.date,x0+ph,y+22);
-    g.font=fnt(600,13);g.fillText(r.code,x0+cols[0]+ph,y+22);
+    g.font=fnt(r.urg?800:600,13);if(r.urg)g.fillStyle="#C0322B";g.fillText(r.code,x0+cols[0]+ph,y+22);g.fillStyle=r.canc?"#8E887C":"#191512";
     g.font=fnt(600,14);r.cliL.forEach((t,i)=>g.fillText(t,x0+cols[0]+cols[1]+ph,y+22+i*lh));
     r.detL.forEach((d,i)=>{g.font=d.sub?fs:fn;g.fillStyle=d.sub?"#7C7468":(r.canc?"#8E887C":"#191512");g.fillText(d.t,x0+cols[0]+cols[1]+cols[2]+ph,y+22+i*lh)});
     const xs=x0+cols[0]+cols[1]+cols[2]+cols[3];
@@ -1118,7 +1117,7 @@ function drawOrder(){
       <div><label class="f">Modelo</label><select class="in" data-of="modelId"><option value="">(sin modelo)</option>${mods.map(m=>`<option value="${m.id}" ${+d.modelId===m.id?"selected":""}>${esc(m.code)} · ${esc(m.name)}</option>`).join("")}</select></div>
       <div><label class="f">Cantidad</label><input class="in" type="number" min="1" step="1" data-of="qty" value="${esc(d.qty)}"></div></div>
      <div class="row r3"><div><label class="f">Color / base y letra</label><input class="in" data-of="color" value="${esc(d.color||"")}" placeholder="Base: Blanco - Letra: Rosado"></div>
-      <div><label class="f">Personalización</label><input class="in" data-of="desc" value="${esc(d.desc||"")}" placeholder="Nombre: DAYANA"></div>
+      <div><label class="f">Personalización</label><input class="in" data-of="desc" value="${esc(d.desc||"")}" placeholder="Nombre: ENIGMA"></div>
       <div><label class="f">Precio especial c/u ($)</label><input class="in" type="number" min="0" step="0.01" data-of="price" value="${d.gift?"0":esc(d.price??"")}" placeholder="${hint?nf(hint,2):"lista"}" ${d.gift?"disabled":""}><label class="chk" style="margin:6px 0 0"><input type="checkbox" data-of="gift" ${d.gift?"checked":""}> 🎁 Obsequio (sin cobro)</label></div></div>
      ${osHtml(d,i)}
      ${d.id?odLinksHtml(d):""}
@@ -1429,20 +1428,34 @@ ACT.fSave=()=>{const f=S.fd,err=$("#f-err");if(!f.productId)return err.textConte
 ACT.fDel=()=>{if(!confirm("¿Eliminar esta ficha técnica? Los lotes ya registrados no cambian."))return;del("fichas",S.fd.id);fdClose();renderAll()};
 
 /* ===== editor de especificación (ficha y lote comparten este componente) ===== */
-function specEditorHtml(spec,sd,{needMat=false}={}){
-  const mats=D.materials.map(m=>[m.id,`${m.code} · ${matFull(m)}`]),sups=D.supplies.map(s=>[s.id,`${s.code} · ${s.name}`]);
-  return spec.map((a,i)=>`<div class="art" data-sd="${sd}" data-ai="${i}"><div class="art-h"><h3>Artículo ${i+1}</h3>${spec.length>1?`<button class="btn small ghost" data-spa="delArt" data-sd="${sd}" data-ai="${i}">Quitar</button>`:""}</div>
-    <div class="row r2"><div><label class="f">Descripción</label><input class="in" data-sp="desc" value="${esc(a.desc)}" placeholder="Ej. Contenedor"></div><div><label class="f">Cantidad por producto</label><input class="in" type="number" min="0" step="1" data-sp="perProd" value="${esc(a.perProd)}" placeholder="0 = no incluir"></div></div>
-    ${a.cols.map((c,k)=>`<div class="row r4" data-ci="${k}"><div><label class="f">Color ${k+1}: nombre</label><input class="in" data-sp="label" value="${esc(c.label||"")}" placeholder="Ej. Base"></div>
-      <div><label class="f">Filamento${needMat?" *":""}</label><select class="in" data-sp="materialId"><option value="">${needMat?"Elige el filamento…":"Se elige en el lote"}</option>${mats.map(([v,l])=>`<option value="${v}" ${+c.materialId===v?"selected":""}>${esc(l)}</option>`).join("")}</select></div>
-      <div><label class="f">Peso por unidad (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="pesoU" value="${esc(c.pesoU)}"></div>
-      <div><label class="f">Purga por producto (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="purga" value="${esc(c.purga)}">${a.cols.length>1?`<button class="btn small ghost" data-spa="delCol" data-sd="${sd}" data-ai="${i}" data-ci="${k}">Quitar color</button>`:""}</div></div>`).join("")}
-    <div class="actions" style="margin:0 0 10px"><button class="btn small" data-spa="addCol" data-sd="${sd}" data-ai="${i}">+ Añadir color</button></div>
-    <div class="row r3"><div><label class="f">Tiempo por producto: horas</label><input class="in" type="number" min="0" step="1" data-sp="h" value="${esc(a.h)}"></div><div><label class="f">Tiempo por producto: minutos</label><input class="in" type="number" min="0" step="1" data-sp="m" value="${esc(a.m)}"></div><div><label class="f">Notas</label><input class="in" data-sp="notes" value="${esc(a.notes||"")}"></div></div>
-    ${a.cols.length>1?'<p class="hint" style="margin:-4px 0 10px">El tiempo es el del artículo completo; se reparte entre los colores según su peso.</p>':""}
-    ${(a.sups||[]).map((s,k)=>`<div class="row r3" data-si="${k}"><div><label class="f">Insumo</label><select class="in" data-sp="supplyId"><option value="">Seleccionar…</option>${sups.map(([v,l])=>`<option value="${v}" ${+s.supplyId===v?"selected":""}>${esc(l)}</option>`).join("")}</select></div><div><label class="f">Cantidad por producto</label><input class="in" type="number" min="0" step="1" data-sp="qty" value="${esc(s.qty)}"></div><div style="align-self:end"><button class="btn small ghost" data-spa="delSup" data-sd="${sd}" data-ai="${i}" data-si="${k}">Quitar insumo</button></div></div>`).join("")}
-    <div class="actions" style="margin:0 0 6px"><button class="btn small" data-spa="addSup" data-sd="${sd}" data-ai="${i}">+ Añadir insumo</button></div>
-    <div class="prev" data-prev></div></div>`).join("");
+const clsRef=()=>`<details class="clsref" style="margin:0 0 10px"><summary style="cursor:pointer;font-weight:600">Clasificaciones de material (para recordar)</summary>${classes().length?`<table class="tbl" style="margin-top:8px"><thead><tr><th>Clasificación</th><th>Línea / serie</th><th class="num">Materiales</th></tr></thead><tbody>${classes().map(c=>`<tr><td><span class="cod">${esc(c.code)}</span></td><td><b>${esc(c.line)}</b></td><td class="num">${D.materials.filter(m=>matClass(m)===c.code).length}</td></tr>`).join("")}</tbody></table>`:'<p class="muted" style="margin:6px 0 0">Aún no hay clasificaciones.</p>'}</details>`;
+/* filamento en listas: primero los que hay en stock (el usado más recientemente arriba); los agotados al final */
+function matOptsFn(skip){
+  const M=stockMap(),last={};
+  for(const d of D.lotDetails){const l=by("lots",d.lotId);if(!l)continue;const t=String(l.date||"");for(const a of d.spec||[])for(const c of a.cols||[])if(c.materialId&&t>(last[c.materialId]||""))last[c.materialId]=t}
+  const live=[],out=[];for(const m of D.materials){if(skip&&skip(m))continue;(stockOf("Material",m.id,M)>=1?live:out).push(m)}
+  const cmp=(a,b)=>String(a.code).localeCompare(String(b.code),"es",{numeric:true});
+  live.sort((a,b)=>String(last[b.id]||"").localeCompare(String(last[a.id]||""))||cmp(a,b));out.sort(cmp);
+  return sel=>{const opt=m=>`<option value="${m.id}" ${+sel===m.id?"selected":""}>${esc(m.code)} · ${esc(m.color||matFull(m))}</option>`;
+    return live.map(opt).join("")+(out.length?`<optgroup label="Agotados (sin stock)">${out.map(opt).join("")}</optgroup>`:"")};
+}
+function specEditorHtml(spec,sd,{needMat=false,simple=false}={}){
+  const mo=matOptsFn(),sups=D.supplies.map(s=>[s.id,`${s.code} · ${s.name}`]);
+  const eq=D.equipment.find(e=>e.status==="Activo"&&nz(e.kw)>0)||D.equipment.find(e=>nz(e.kw)>0)||D.equipment[0];
+  const eqName=eq?`${eq.name}${nz(eq.kw)>0?" · "+nf(nz(eq.kw)*1000,0)+" W":""}`:"Sin equipo (créalo en Recursos)";
+  return clsRef()+spec.map((a,i)=>{
+    const many=spec.length>1;
+    const head=simple?(many?`<div class="art-h"><h3>${esc(a.desc||"Artículo "+(i+1))}</h3></div>`:""):`<div class="art-h"><h3>Artículo ${i+1}</h3>${many?`<button class="btn small ghost" data-spa="delArt" data-sd="${sd}" data-ai="${i}">Quitar</button>`:""}</div>`;
+    const top=simple?(many?`<div class="row r2"><div><label class="f">Cantidad por producto</label><input class="in" type="number" min="0" step="1" data-sp="perProd" value="${esc(a.perProd)}"></div><div></div></div>`:""):`<div class="row r2"><div><label class="f">Descripción</label><input class="in" data-sp="desc" value="${esc(a.desc)}" placeholder="Ej. Contenedor"></div><div><label class="f">Cantidad por producto</label><input class="in" type="number" min="0" step="1" data-sp="perProd" value="${esc(a.perProd)}" placeholder="0 = no incluir"></div></div>`;
+    const sel=c=>`<select class="in" data-sp="materialId"><option value="">${needMat?"Elige el filamento…":"Se elige en el lote"}</option>${mo(+c.materialId)}</select>`;
+    const del=(k,t)=>a.cols.length>1?`<button class="btn small ghost" data-spa="delCol" data-sd="${sd}" data-ai="${i}" data-ci="${k}">${t}</button>`:"";
+    const cols=a.cols.map((c,k)=>simple
+      ?`<div class="row r3" data-ci="${k}"><div><label class="f">Filamento${needMat?" *":""}</label>${sel(c)}</div><div><label class="f">Peso por unidad (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="pesoU" value="${esc(c.pesoU)}"></div><div><label class="f">Purga por producto (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="purga" value="${esc(c.purga)}">${del(k,"Quitar")}</div></div>`
+      :`<div class="row r4" data-ci="${k}"><div><label class="f">Color ${k+1}: nombre</label><input class="in" data-sp="label" value="${esc(c.label||"")}" placeholder="Ej. Base"></div><div><label class="f">Filamento${needMat?" *":""}</label>${sel(c)}</div><div><label class="f">Peso por unidad (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="pesoU" value="${esc(c.pesoU)}"></div><div><label class="f">Purga por producto (g)</label><input class="in" type="number" min="0" step="0.01" data-sp="purga" value="${esc(c.purga)}">${del(k,"Quitar color")}</div></div>`).join("");
+    const time=simple?`<div class="row r3"><div><label class="f">Tiempo por producto: horas</label><input class="in" type="number" min="0" step="1" data-sp="h" value="${esc(a.h)}"></div><div><label class="f">Tiempo por producto: minutos</label><input class="in" type="number" min="0" step="1" data-sp="m" value="${esc(a.m)}"></div><div><label class="f">Equipo</label><input class="in" value="${esc(eqName)}" readonly></div></div>`
+      :`<div class="row r3"><div><label class="f">Tiempo por producto: horas</label><input class="in" type="number" min="0" step="1" data-sp="h" value="${esc(a.h)}"></div><div><label class="f">Tiempo por producto: minutos</label><input class="in" type="number" min="0" step="1" data-sp="m" value="${esc(a.m)}"></div><div><label class="f">Notas</label><input class="in" data-sp="notes" value="${esc(a.notes||"")}"></div></div>${a.cols.length>1?'<p class="hint" style="margin:-4px 0 10px">El tiempo es el del artículo completo; se reparte entre los colores según su peso.</p>':""}`;
+    const su=(a.sups||[]).map((x,k)=>`<div class="row r3" data-si="${k}"><div><label class="f">Insumo</label><select class="in" data-sp="supplyId"><option value="">Seleccionar…</option>${sups.map(([v,l])=>`<option value="${v}" ${+x.supplyId===v?"selected":""}>${esc(l)}</option>`).join("")}</select></div><div><label class="f">Cantidad${simple?"":" por producto"}</label><input class="in" type="number" min="0" step="1" data-sp="qty" value="${esc(x.qty)}"></div><div style="align-self:end"><button class="btn small ghost" data-spa="delSup" data-sd="${sd}" data-ai="${i}" data-si="${k}">Quitar insumo</button></div></div>`).join("");
+    return `<div class="art" data-sd="${sd}" data-ai="${i}">${head}${top}${cols}<div class="actions" style="margin:0 0 10px"><button class="btn small" data-spa="addCol" data-sd="${sd}" data-ai="${i}">${simple?"+ Añadir filamento":"+ Añadir color"}</button></div>${time}${su}<div class="actions" style="margin:0 0 6px"><button class="btn small" data-spa="addSup" data-sd="${sd}" data-ai="${i}">+ Añadir insumo</button></div><div class="prev" data-prev></div></div>`}).join("");
 }
 /* enlaza eventos del editor: getSpec(sd) devuelve el arreglo editable; onInput = refrescar cálculos; onStruct = volver a dibujar */
 let SPEC_HOOK=null;
@@ -1545,8 +1558,7 @@ VIEWS.prod=()=>S.draft?viewLotEditor():curSub("prod")==="sinlote"?pendingPanel()
 function lotOrders(l){const m=new Map();for(const d of l.dets)for(const a of D.allocations.filter(a=>a.lotDetailId===d.id)){const od=by("orderDetails",a.orderDetailId),o=od&&by("orders",od.orderId);if(o)m.set(o.id,{o,qty:(m.get(o.id)?.qty||0)+nz(a.qty)})}return[...m.values()]}
 function lotsTable(L,{edit=true}={}){
   const rows=L.map(l=>({_id:l.lot.id,l}));
-  return table([{h:"Lote",f:r=>`<b>${esc(r.l.lot.code)}</b>${by("lots",r.l.lot.redoOf)?` <span class="tag" title="Rehace el lote ${esc(by("lots",r.l.lot.redoOf).code)}">↻ ${esc(by("lots",r.l.lot.redoOf).code)}</span>`:""}`},{h:"Fecha",f:r=>shortDate(r.l.lot.date)},{h:"Tipo",f:r=>`<span class="tag ${r.l.lot.type==="Agrupado"?"a":""}">${esc(r.l.lot.type)}</span>`},{h:"Productos",f:r=>r.l.dets.map(d=>`${nz(d.qty)} × ${esc(odName(d))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>`).join("<br>")||esc(r.l.lot.description||"")},{h:"Pedidos",f:r=>lotOrders(r.l).map(x=>`<span class="cod">${ordMark(x.o)}${esc(x.o.code)}</span> ${esc(cliName(x.o.clientId))} <span class="muted">· ${x.qty} u.</span>`).join("<br>")||'<span class="muted">sin pedido</span>'},
-    {h:"Estado",f:r=>edit&&S.edit?`<select class="in" style="padding:3px 6px;width:auto" data-stlot="${r.l.lot.id}">${LOT_STATES.map(s=>`<option ${s===r.l.lot.status?"selected":""}>${s}</option>`).join("")}</select>`:stTag(r.l.lot.status)},
+  return table([{h:"Lote",f:r=>`<b>${esc(r.l.lot.code)}</b>${r.l.lot.status==="Cancelado"?' <span class="tag b">Cancelado</span>':""}${by("lots",r.l.lot.redoOf)?` <span class="tag" title="Rehace el lote ${esc(by("lots",r.l.lot.redoOf).code)}">↻ ${esc(by("lots",r.l.lot.redoOf).code)}</span>`:""}`},{h:"Fecha",f:r=>shortDate(r.l.lot.date)},{h:"Tipo",f:r=>`<span class="tag ${r.l.lot.type==="Agrupado"?"a":""}">${esc(r.l.lot.type)}</span>`},{h:"Productos",f:r=>r.l.dets.map(d=>`${nz(d.qty)} × ${esc(odName(d))} <span class="cod">${esc(finalCode(d.productId,d.modelId))}</span>`).join("<br>")||esc(r.l.lot.description||"")},{h:"Pedidos",f:r=>lotOrders(r.l).map(x=>`<span class="cod">${ordMark(x.o)}${esc(x.o.code)}</span> ${esc(cliName(x.o.clientId))} <span class="muted">· ${x.qty} u.</span>`).join("<br>")||'<span class="muted">sin pedido</span>'},
     {h:"",f:r=>`<span class="badge L-${lc(r.l.letter)}" title="${LETTER_T[r.l.letter]}">${r.l.letter}</span>`},{h:"Destino",f:r=>r.l.lot.destino?`<span class="tag">${esc(r.l.lot.destino)}</span>`:""},
     {h:"Piezas",num:1,f:r=>`${r.l.ok}/${r.l.plan}`+(r.l.fail?` <span class="neg">(${r.l.fail} falladas${(w=>w?": "+esc(w):"")([...new Set(r.l.dets.filter(d=>nz(d.qtyFail)>0&&d.failReason).map(d=>d.failReason))].join(", "))})</span>`:"")},{h:"Peso",num:1,f:r=>nf(r.l.g,1)+" g"},{h:"Tiempo",num:1,f:r=>hm(r.l.min)},{h:"Costo",num:1,f:r=>money(r.l.cost)}],rows,{click:edit,empty:"Aún no hay lotes."});
 }
@@ -1577,7 +1589,6 @@ function viewLots(){
   const f=S.lotFilter||"",q=norm(S.lq);let list=f?L.filter(l=>l.lot.status===f):L;
   if(q)list=list.filter(l=>norm([l.lot.code,l.lot.description,...lotOrders(l).flatMap(x=>[x.o.code,cliName(x.o.clientId)]),...l.dets.map(d=>odName(d))].join(" ")).includes(q));
   return `<div class="panel"><div class="panel-h"><h2>Lotes de producción</h2><div class="actions" style="margin:0"><button class="btn" data-act="lotRenum" title="Quita los saltos de numeración (L0001, L0002, L0003…) respetando el orden actual">Reordenar numeración</button><button class="btn primary" data-act="newLot">+ Nuevo lote</button></div></div>
-   <div class="sub">${[["","Todos",L.length],...LOT_STATES.map(s=>[s,s,L.filter(l=>l.lot.status===s).length])].map(([k,t,n])=>`<button class="chip" data-act="lotFilter" data-k="${esc(k)}" aria-pressed="${f===k}">${t} <small>${n}</small></button>`).join("")}</div>
    <input class="in" id="lq" type="search" placeholder="Escribe un pedido (código o cliente) para ver en qué lote está…" value="${esc(S.lq)}" style="max-width:420px;margin-bottom:14px">
    ${q&&!list.length?`<p class="hint">Ningún lote está vinculado a «${esc(S.lq.trim())}». Revisa la viñeta «Pedidos sin lote»: puede que aún no tenga lote.</p>`:lotsTable(list)}
    <p class="hint" style="margin:10px 0 0">Los lotes «En proceso», «Finalizado» o «Sin terminar» descuentan del inventario; «Pendiente» y «Cancelado» no. Letra: <b>A</b> terminado · <b>E</b> taller/hogar · <b>P</b> prueba · <b>D</b> con piezas dañadas.</p></div>`;
@@ -1598,7 +1609,7 @@ ACT.row_prod_lotes=id=>openLot(id);
 ACT.newLot=()=>{S.draft=newDraft();renderAll();window.scrollTo(0,0)};
 
 /* ---------- borrador del lote ---------- */
-function newDraft(){return{id:null,code:nextCode("lots"),date:todayISO(),type:"Simple",status:"Pendiente",destino:"VENTA",redoOf:"",description:"",extraCost:"",dets:[],mats:{},sups:{},eqs:[],_n:0}}
+function newDraft(){return{id:null,code:nextCode("lots"),date:todayISO(),type:"Simple",status:"Finalizado",destino:"VENTA",redoOf:"",description:"",extraCost:"",dets:[],mats:{},sups:{},eqs:[],_n:0}}
 function blankDet(){return{id:null,productId:"",modelId:"",qty:1,qtyDone:"",qtyFail:0,failReason:"",spec:[],alloc:{},touched:false}}
 function openLot(id){
   const lot=by("lots",id),c=lotCalc(lot),dr={id:lot.id,code:lot.code,date:lot.date,type:lot.type,status:lot.status,destino:lot.destino||"",redoOf:lot.redoOf||"",description:lot.description||"",extraCost:lot.extraCost||"",dets:[],mats:{},sups:{},eqs:[],_n:0};
@@ -1677,7 +1688,7 @@ function viewLotEditor(){
    <div class="panel"><div class="panel-h"><h2>${ed?"Editando lote "+esc(dr.code):"Nuevo lote "+esc(dr.code)}</h2><button class="btn ghost small" data-act="lotCancel">← Volver a lotes</button></div>
     <div class="row r4"><div><label class="f">Código</label><input class="in" value="${esc(dr.code)}" readonly></div><div><label class="f">Fecha</label><input class="in" type="date" data-lh="date" value="${esc(dr.date)}"></div>
      <div><label class="f">Tipo de lote (automático)</label><input class="in" id="lot-type" value="${dr.type}" readonly></div>
-     <div><label class="f">Estado</label><select class="in" data-lh="status">${LOT_STATES.map(t=>`<option ${t===dr.status?"selected":""}>${t}</option>`).join("")}</select></div></div>
+     </div>
     <div class="row r3"><div><label class="f">Destino</label><select class="in" data-lh="destino"><option value="">(sin destino)</option>${DESTINOS.map(t=>`<option ${t===dr.destino?"selected":""}>${t}</option>`).join("")}</select></div>
      <div><label class="f">Descripción</label><input class="in" data-lh="description" value="${esc(dr.description)}" placeholder="Ej. Pedido de Ana"></div>
      <div><label class="f">Otros costos ($)</label><input class="in" type="number" min="0" step="0.01" data-lh="extraCost" value="${esc(dr.extraCost)}" placeholder="0.00"></div></div>
@@ -1710,15 +1721,15 @@ function detsHtml(){
      ${d.productId?`<div class="art" style="margin-top:8px"><div class="art-h"><h3>Pedidos que abastece</h3><span class="hint">Un lote puede abastecer varios pedidos, y un pedido puede recibir de varios lotes.</span></div>${cands.length?cands.map(c=>`<div class="flow" style="margin-bottom:6px"><span><b>${esc(by("orders",c.od.orderId)?.code)}</b> · ${esc(cliName(by("orders",c.od.orderId)?.clientId))} · pide ${nz(c.od.qty)}${c.od.modelId?" · "+esc(modelName(c.od.modelId)):""}${c.od.color?" · "+esc(c.od.color):""}</span><span class="muted">libres ${c.free+nz(d.alloc[c.od.id])}</span><input class="in" style="width:80px" type="number" min="0" step="1" data-al="${c.od.id}" value="${d.alloc[c.od.id]??""}" placeholder="0"></div>`).join(""):'<p class="hint" style="margin:0">No hay pedidos pendientes de este producto. Si es para stock, taller u hogar, déjalo así.</p>'}</div>`:""}</div>`}).join("");
 }
 function consHtml(){
-  const dr=S.draft,c=draftCalc(dr),mAll=D.materials.map(m=>[m.id,`${m.code} · ${matFull(m)}`]),sAll=D.supplies.map(s=>[s.id,`${s.code} · ${s.name}`]),M=stockMap();
+  const dr=S.draft,c=draftCalc(dr),mAll=D.materials.map(m=>[m.id,`${m.code} · ${m.color||matFull(m)}`]),sAll=D.supplies.map(s=>[s.id,`${s.code} · ${s.name}`]),M=stockMap();
   const diff=(e,r)=>e>0?`<span class="cmp ${r>e*1.05?"up":r<e*.95?"dn":""}">${r>=e?"+":""}${nf((r/e-1)*100,0)} %</span>`:"";
-  const mrows=c.mats.map(m=>`<tr><td>${esc(matLabel(m.id))}${stockOf("Material",m.id,M)<m.real&&consumes(draftLot(dr))&&!dr.id?' <span class="tag b">stock insuficiente</span>':""}</td><td class="num">${nf(m.est,1)} g</td><td class="num"><input class="in" style="width:100px;text-align:right" type="number" min="0" step="0.1" data-ml="gramsReal" data-mid="${m.id}" value="${esc(dr.mats[m.id]?.gramsReal??"")}" placeholder="${nf(m.est,1)}"></td><td class="num"><input class="in" style="width:90px;text-align:right" type="number" min="0" step="0.1" data-ml="gramsWaste" data-mid="${m.id}" value="${esc(dr.mats[m.id]?.gramsWaste??"")}" placeholder="0"></td><td class="num">${diff(m.est,m.real)}</td><td class="num">${money(m.cost)}</td></tr>`).join("");
+  const mrows=c.mats.map(m=>`<tr><td>${esc(matShort(m.id))}${stockOf("Material",m.id,M)<m.real&&consumes(draftLot(dr))&&!dr.id?' <span class="tag b">stock insuficiente</span>':""}</td><td class="num">${nf(m.est,1)} g</td><td class="num"><input class="in" style="width:100px;text-align:right" type="number" min="0" step="0.1" data-ml="gramsReal" data-mid="${m.id}" value="${esc(dr.mats[m.id]?.gramsReal??"")}" placeholder="${nf(m.est,1)}"></td><td class="num"><input class="in" style="width:90px;text-align:right" type="number" min="0" step="0.1" data-ml="gramsWaste" data-mid="${m.id}" value="${esc(dr.mats[m.id]?.gramsWaste??"")}" placeholder="0"></td><td class="num">${diff(m.est,m.real)}</td><td class="num">${money(m.cost)}</td></tr>`).join("");
   const srows=c.sups.map(s=>`<tr><td>${esc(supLabel(s.id))}</td><td class="num">${nf(s.est,0)}</td><td class="num"><input class="in" style="width:100px;text-align:right" type="number" min="0" step="1" data-sl="qtyReal" data-sid="${s.id}" value="${esc(dr.sups[s.id]?.qtyReal??"")}" placeholder="${nf(s.est,0)}"></td><td class="num">${diff(s.est,s.real)}</td><td class="num">${money(s.cost)}</td></tr>`).join("");
   const erows=dr.eqs.map((e,i)=>`<div class="row r3" data-ek="${i}"><div><label class="f">Equipo</label><select class="in" data-ef="equipmentId"><option value="">Seleccionar…</option>${D.equipment.map(q=>`<option value="${q.id}" ${+e.equipmentId===q.id?"selected":""}>${esc(q.name)}</option>`).join("")}</select></div><div><label class="f">Minutos reales de uso</label><input class="in" type="number" min="0" step="1" data-ef="minutes" value="${esc(e.minutes)}" placeholder="${dr.eqs.length===1?nf(c.est.min,0):"0"}"></div><div style="align-self:end"><button class="btn small ghost" data-act="lotDelEq" data-i="${i}">Quitar</button></div></div>`).join("");
   return `<div class="panel-h"><h2>Consumo del lote</h2><span class="muted">Estimado (ficha técnica) vs. real. Si dejas «real» vacío se usa el estimado.</span></div>
    <h3 style="margin-bottom:8px">Materiales</h3>${mrows?`<div class="scroll"><table class="tbl"><thead><tr><th>Material</th><th class="num">Estimado</th><th class="num">Real (g)</th><th class="num">De ellos, desperdicio (g)</th><th class="num">Diferencia</th><th class="num">Costo</th></tr></thead><tbody>${mrows}</tbody></table></div>`:'<p class="hint">Aún no hay materiales: elige el filamento en la especificación de cada producto, o añade uno abajo.</p>'}
    ${c.est.unres>0?`<p class="hint warn">${nf(c.est.unres,1)} g estimados sin filamento elegido: elígelo en la especificación del producto.</p>`:""}
-   <div class="row r3" style="margin-top:8px"><div><select class="in" id="addMatSel"><option value="">+ Añadir otro material…</option>${mAll.filter(([v])=>!c.mats.some(m=>m.id===v)).map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></div></div>
+   <div class="row r3" style="margin-top:8px"><div><select class="in" id="addMatSel"><option value="">+ Añadir otro material…</option>${matOptsFn(m=>c.mats.some(x=>x.id===m.id))(0)}</select></div></div>
    <h3 style="margin:14px 0 8px">Insumos</h3>${srows?`<div class="scroll"><table class="tbl"><thead><tr><th>Insumo</th><th class="num">Estimado (u)</th><th class="num">Real (u)</th><th class="num">Diferencia</th><th class="num">Costo</th></tr></thead><tbody>${srows}</tbody></table></div>`:'<p class="hint">Sin insumos.</p>'}
    <div class="row r3" style="margin-top:8px"><div><select class="in" id="addSupSel"><option value="">+ Añadir otro insumo…</option>${sAll.filter(([v])=>!c.sups.some(s=>s.id===v)).map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></div></div>
    <h3 style="margin:14px 0 8px">Equipos y tiempo</h3>${erows||'<p class="hint">Sin equipo: el tiempo estimado se atribuye al primer equipo activo.</p>'}
@@ -1779,7 +1790,7 @@ function lotValidate(dr){
 ACT.lotSave=()=>{
   const dr=S.draft,err=lotValidate(dr);if(err){$("#lot-err").textContent=err;scrollTo({top:document.body.scrollHeight,behavior:"smooth"});return}
   dr.type=lotTypeOf(dr.dets);const old=dr.id?by("lots",dr.id):null;
-  const lot=put("lots",{...(old||{}),id:dr.id||undefined,code:dr.code,date:dr.date||todayISO(),type:dr.type,status:dr.status,destino:dr.destino,redoOf:dr.redoOf?+dr.redoOf:"",description:dr.description.trim(),extraCost:dr.extraCost===""?0:num(dr.extraCost)||0});
+  const lot=put("lots",{...(old||{}),id:dr.id||undefined,code:dr.code,date:dr.date||todayISO(),type:dr.type,status:dr.status==="Cancelado"?"Cancelado":"Finalizado",destino:dr.destino,redoOf:dr.redoOf?+dr.redoOf:"",description:dr.description.trim(),extraCost:dr.extraCost===""?0:num(dr.extraCost)||0});
   const keep=new Set(dr.dets.filter(d=>d.id).map(d=>d.id));
   D.lotDetails.filter(d=>d.lotId===lot.id&&!keep.has(d.id)).forEach(d=>del("lotDetails",d.id));
   delWhere("allocations",a=>{const ld=by("lotDetails",a.lotDetailId);return !ld||ld.lotId===lot.id});
@@ -2033,17 +2044,17 @@ function editMaint(id){if(!D.equipment.length)return toast("Primero registra un 
    save:o=>{const e=by("equipment",+o.equipmentId);put("maintenance",{...(m||{}),...o,equipmentId:+o.equipmentId,usageMin:m?.usageMin??eqUsage(e).total});renderAll()},del:m&&(()=>{closeModal();del("maintenance",id);renderAll()})})}
 
 /* ================= COTIZAR ================= */
-S.quote={name:"",margin:30,items:[]};
+const blankQItem=()=>({productId:"",modelId:"",qty:1,price:"",spec:[blankArt()]});
+S.quote={margin:30,items:[blankQItem()]};
 VIEWS.quote=()=>{
   const q=S.quote;
   return `<div class="grid g2" style="align-items:start"><div class="panel"><div class="panel-h"><h2>Cotización</h2><span class="tag">solo estimado, no se guarda</span></div>
-   <div class="row r2"><div><label class="f">Nombre del trabajo</label><input class="in" data-qh="name" value="${esc(q.name)}" placeholder="Ej. Pedido de portavasos"></div><div><label class="f">Margen de ganancia deseado (%)</label><input class="in" type="number" min="0" step="1" data-qh="margin" value="${esc(q.margin)}"></div></div>
-   ${q.items.map((it,i)=>{const mods=D.models.filter(m=>m.productId===+it.productId);return `<div class="prod" data-qi="${i}"><div class="art-h"><h3>Producto ${i+1}</h3><button class="btn small ghost" data-act="qDel" data-i="${i}">Quitar</button></div>
-     <div class="row r4"><div><label class="f">Producto</label><select class="in" data-qf="productId"><option value="">Seleccionar…</option>${D.products.map(p=>`<option value="${p.id}" ${+it.productId===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div><div><label class="f">Modelo</label><select class="in" data-qf="modelId"><option value="">(sin modelo)</option>${mods.map(m=>`<option value="${m.id}" ${+it.modelId===m.id?"selected":""}>${esc(m.code)} · ${esc(m.name)}</option>`).join("")}</select></div>
-      <div><label class="f">Cantidad</label><input class="in" type="number" min="1" step="1" data-qf="qty" value="${esc(it.qty)}"></div><div><label class="f">Precio c/u ($, vacío = sugerido)</label><input class="in" type="number" min="0" step="0.01" data-qf="price" value="${esc(it.price)}"></div></div>
-     ${it.spec.length?specEditorHtml(it.spec,i,{needMat:true}):'<p class="hint">Este producto no tiene ficha técnica: usa «Añadir artículo» para describirlo.</p>'}<div class="actions" style="margin:0"><button class="btn small" data-spa="addArt" data-sd="${i}">+ Añadir artículo</button></div></div>`}).join("")}
+   <div class="row r2"><div><label class="f">Margen de ganancia deseado (%)</label><input class="in" type="number" min="0" step="1" data-qh="margin" value="${esc(q.margin)}"></div><div></div></div>
+   ${q.items.map((it,i)=>{const mods=D.models.filter(m=>m.productId===+it.productId);return `<div class="prod" data-qi="${i}"><div class="art-h"><h3>${esc(it.productId?itemName(it.productId,it.modelId):"Producto Enigma")}</h3><button class="btn small ghost" data-act="qDel" data-i="${i}">Quitar</button></div>
+     <div class="row r3"><div><label class="f">Producto</label><select class="in" data-qf="productId"><option value="">Nuevo</option>${D.products.map(p=>`<option value="${p.id}" ${+it.productId===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>${it.productId&&mods.length?`<div><label class="f">Modelo</label><select class="in" data-qf="modelId"><option value="">(sin modelo)</option>${mods.map(m=>`<option value="${m.id}" ${+it.modelId===m.id?"selected":""}>${esc(m.code)} · ${esc(m.name)}</option>`).join("")}</select></div>`:"<div></div>"}<div><label class="f">Cantidad</label><input class="in" type="number" min="1" step="1" data-qf="qty" value="${esc(it.qty)}"></div></div>
+     ${specEditorHtml(it.spec,i,{needMat:true,simple:true})}</div>`}).join("")}
    <div class="actions"><button class="btn" data-act="qAdd">+ Añadir producto</button><button class="btn ghost" data-act="qClear">Limpiar</button></div>
-   <p class="hint" style="margin-top:12px">Escribe todo <b>por producto</b> y la cantidad: yo multiplico. Precio sugerido = costo por producto × (1 + margen). La luz usa el kW del equipo activo.</p></div>
+   <p class="hint" style="margin-top:12px">Escribe todo <b>por producto</b> y la cantidad: yo multiplico. Precio sugerido = costo por producto × (1 + margen). La luz usa el equipo activo.</p></div>
    <div class="sticky-sum"><div class="panel" id="q-res"></div></div></div>`;
 };
 VIEWS.quote_after=()=>{SPEC_HOOK={get:i=>S.quote.items[i]?.spec,input:()=>quoteRes(),struct:()=>renderAll()};quoteRes()};
@@ -2057,19 +2068,19 @@ function quoteRes(){
     for(const [k,g] of Object.entries(need))if(g>0){const n=Math.floor(Math.max(0,stockOf("Material",+k,M))/g);max=max==null?n:Math.min(max,n)}
     for(const [k,n0] of Object.entries(needS))if(n0>0){const n=Math.floor(Math.max(0,stockOf("Insumo",+k,M))/n0);max=max==null?n:Math.min(max,n)}
     return{it,qty,c,unit,sug,pr,rev,max}});
-  el.innerHTML=`<div class="panel-h"><h2>Resultado estimado</h2></div>${rows.map(r=>`<div class="art"><div class="art-h"><h3>${esc(itemName(r.it.productId,r.it.modelId)||"Producto")} × ${r.qty}</h3></div>
+  el.innerHTML=`<div class="panel-h"><h2>Resultado estimado</h2></div>${rows.map(r=>`<div class="art"><div class="art-h"><h3>${esc(r.it.productId?itemName(r.it.productId,r.it.modelId):"Producto Enigma")} × ${r.qty}</h3></div>
    <div class="prev"><span>Peso <b>${nf(r.c.g,1)} g</b></span><span>Tiempo <b>${hm(r.c.min)}</b></span><span>Material <b>${money(r.c.costMat)}</b></span><span>Luz <b>${money(r.c.costElec)}</b></span><span>Insumos <b>${money(r.c.costSup)}</b></span></div>
-   <table class="tbl" style="margin-top:8px"><tbody><tr><td>Costo por producto</td><td class="num"><b>${money(r.unit)}</b></td></tr><tr><td>Precio sugerido (+${nf(nz(q.margin),0)} %)</td><td class="num">${money(r.sug)}</td></tr><tr><td>Precio usado</td><td class="num"><b>${money(r.pr)}</b></td></tr><tr><td>Ganancia</td><td class="num"><b class="${r.rev-r.c.cost>=0?"pos":"neg"}">${money(r.rev-r.c.cost)}</b></td></tr>${r.max!=null?`<tr><td>Con el stock actual alcanzan</td><td class="num">${r.max} u. ${r.max<r.qty?'<span class="tag b">no alcanza</span>':""}</td></tr>`:""}</tbody></table>${r.c.unres>0?'<p class="hint warn">Hay filamento sin elegir: el costo está incompleto.</p>':""}</div>`).join("")}
+   <table class="tbl" style="margin-top:8px"><tbody><tr><td>Costo por producto</td><td class="num"><b>${money(r.unit)}</b></td></tr><tr><td>Precio sugerido (+${nf(nz(q.margin),0)} %)</td><td class="num"><b>${money(r.pr)}</b></td></tr><tr><td>Ganancia</td><td class="num"><b class="${r.rev-r.c.cost>=0?"pos":"neg"}">${money(r.rev-r.c.cost)}</b></td></tr>${r.max!=null?`<tr><td>Con el stock actual alcanzan</td><td class="num">${r.max} u. ${r.max<r.qty?'<span class="tag b">no alcanza</span>':""}</td></tr>`:""}</tbody></table>${r.c.unres>0?'<p class="hint warn">Hay filamento sin elegir: el costo está incompleto.</p>':""}</div>`).join("")}
    <table class="tbl"><tbody><tr><td><b>Costo total</b></td><td class="num"><b>${money(tc)}</b></td></tr><tr><td><b>Total a cobrar</b></td><td class="num"><b>${money(tr)}</b></td></tr><tr><td><b>Ganancia total</b></td><td class="num"><b class="${tr-tc>=0?"pos":"neg"}">${money(tr-tc)}</b> <span class="muted">${tr?nf((tr-tc)/tr*100,0):0} % del precio</span></td></tr></tbody></table>
    <div class="actions"><button class="btn primary" data-act="qToOrder">Pasar a pedido</button></div>`;
 }
 document.addEventListener("input",e=>{if(S.tab!=="quote")return;const t=e.target;if(t.dataset.qh){S.quote[t.dataset.qh]=t.value;quoteRes()}else if(t.dataset.qf&&["qty","price"].includes(t.dataset.qf)){S.quote.items[+t.closest("[data-qi]").dataset.qi][t.dataset.qf]=t.value;quoteRes()}});
-document.addEventListener("change",e=>{if(S.tab!=="quote")return;const t=e.target;if(t.dataset.qf==="productId"||t.dataset.qf==="modelId"){const it=S.quote.items[+t.closest("[data-qi]").dataset.qi];if(t.dataset.qf==="productId"){it.productId=t.value;it.modelId=""}else it.modelId=t.value;const f=fichaFor(+it.productId,it.modelId?+it.modelId:null);it.spec=f?clone(f.arts):[];renderAll()}});
-ACT.qAdd=()=>{if(!D.products.length)return toast("Primero crea productos en Diseño.");S.quote.items.push({productId:"",modelId:"",qty:1,price:"",spec:[]});renderAll()};
-ACT.qDel=el=>{S.quote.items.splice(+el.dataset.i,1);renderAll()};ACT.qClear=()=>{S.quote={name:"",margin:30,items:[]};renderAll()};
-ACT.qToOrder=()=>{const q=S.quote,its=q.items.filter(i=>i.productId);if(!its.length)return toast("Elige al menos un producto.");
+document.addEventListener("change",e=>{if(S.tab!=="quote")return;const t=e.target;if(t.dataset.qf==="productId"||t.dataset.qf==="modelId"){const it=S.quote.items[+t.closest("[data-qi]").dataset.qi];if(t.dataset.qf==="productId"){it.productId=t.value;it.modelId=""}else it.modelId=t.value;const f=fichaFor(+it.productId,it.modelId?+it.modelId:null);it.spec=f&&f.arts.length?clone(f.arts):[blankArt()];renderAll()}});
+ACT.qAdd=()=>{S.quote.items.push(blankQItem());renderAll()};
+ACT.qDel=el=>{S.quote.items.splice(+el.dataset.i,1);renderAll()};ACT.qClear=()=>{S.quote={margin:30,items:[blankQItem()]};renderAll()};
+ACT.qToOrder=()=>{const q=S.quote,its=q.items.filter(i=>i.productId);if(!its.length)return toast("Para pasar a pedido, elige un producto ya creado (no «Nuevo»).",4500);
   const mg=nz(q.margin)/100;S.tab="ventas";S.sub.ventas="pedidos";S.draft=null;
-  openOrder(null,{id:null,code:nextCode("orders"),clientName:"",date:todayISO(),notes:q.name,paid:false,cancelled:false,details:its.map(i=>{const qty=Math.max(1,nz(i.qty)),c=specCost(i.spec,qty),sug=qty?c.cost/qty*(1+mg):0;return{productId:i.productId,modelId:i.modelId,qty,price:i.price!==""?i.price:(+sug.toFixed(2)||""),desc:"",color:"",delivered:0}})});renderAll()};
+  openOrder(null,{id:null,code:nextCode("orders"),clientName:"",date:todayISO(),notes:"",paid:false,cancelled:false,details:its.map(i=>{const qty=Math.max(1,nz(i.qty)),c=specCost(i.spec,qty),sug=qty?c.cost/qty*(1+mg):0;return{productId:i.productId,modelId:i.modelId,qty,price:i.price!==""?i.price:(+sug.toFixed(2)||""),desc:"",color:"",delivered:0}})});renderAll()};
 
 /* ================= respaldo en Excel + arranque =================
    Los datos viven en IndexedDB (se guardan solos). El Excel es un respaldo/portabilidad: una hoja por tabla. */
@@ -2209,6 +2220,7 @@ async function boot(){
   D.materials.filter(m=>!m.classification&&matClass(m)).forEach(m=>put("materials",{...m,classification:matClass(m)}));
   {const cs=classes(),miss=[];for(const m of D.materials){const c=matClass(m);if(c&&!cs.some(x=>x.code===c)&&!miss.some(x=>x.code===c))miss.push({code:c,line:m.line||m.kind||""})}if(miss.length){const c=cfg();c.classes=[...cs,...miss];put("settings",c)}}
   {const c=cfg();if(!c.modelNumbering){for(const pr of D.products)D.models.filter(m=>m.productId===pr.id).sort((a,b)=>a.id-b.id).forEach((m,i)=>{const code="M"+(i+1);if(m.code!==code)put("models",{...m,code})});c.modelNumbering=true;put("settings",c)}}
+  for(const l of D.lots)if(l.status!=="Finalizado"&&l.status!=="Cancelado"){l.status="Finalizado";put("lots",l)}   /* los lotes se registran ya producidos: sin estados */
   await wq;S.dirty=false;
   try{const h=await hget(KJ);if(h){S.fileName=h.name;S.autoOn=(await h.queryPermission({mode:"readwrite"}))==="granted"}}catch(e){}
   renderAll();
